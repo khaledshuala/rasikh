@@ -33,7 +33,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
-    Native.onSharedText(_openShared);
+    Native.listen(sharedText: _openShared, stopReading: App.I.speech.stop, stopBook: App.I.books.stop);
     WidgetsBinding.instance.addPostFrameCallback((_) => _openShared());
   }
 

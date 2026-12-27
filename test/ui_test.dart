@@ -22,6 +22,7 @@ import 'package:rasikh/ui/home_screen.dart';
 import 'package:rasikh/ui/import_screen.dart';
 import 'package:rasikh/ui/library_tab.dart';
 import 'package:rasikh/io/voice_pack.dart';
+import 'package:rasikh/ui/reader_screen.dart';
 import 'package:rasikh/ui/source_view.dart';
 import 'package:rasikh/ui/voice_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -332,6 +333,36 @@ void main() {
       App.I.speech.releaseVoice();
     });
   }
+
+  testWidgets('reading aloud goes on to the last page and can be stopped', (t) async {
+    await start(t, 'de');
+    final heard = <String>[];
+    Completer<void>? hold;
+    App.I.speech.phone = (text, lang, rate) async {
+      heard.add(text);
+      await (hold?.future ?? Future<void>.delayed(const Duration(milliseconds: 300)));
+    };
+    final deck = Deck(id: 1, subjectId: 1, name: 'Lesen');
+    final pages = [for (var i = 1; i < 4; i++) Flash(id: i, deckId: 1, type: CardType.reading, front: 'S$i')];
+    final nav = t.state<NavigatorState>(find.byType(Navigator).first);
+    unawaited(nav.push(MaterialPageRoute<void>(builder: (_) => ReaderScreen(deck: deck, pages: pages))));
+    await settle(t);
+    App.I.settings.voiceOffered = true;
+    await tap(t, find.byTooltip(tr('قراءة بصوت')));
+    for (var i = 0; i < 20; i++) {
+      await t.pump(const Duration(milliseconds: 200));
+    }
+    expect(heard.length, 3);
+    expect(find.text('3/3'), findsOneWidget);
+    hold = Completer<void>();
+    await t.tap(find.byTooltip(tr('قراءة بصوت')));
+    await t.pump(const Duration(milliseconds: 300));
+    await t.tap(find.byTooltip(tr('إيقاف القراءة')));
+    await t.pump(const Duration(milliseconds: 300));
+    expect(find.byTooltip(tr('قراءة بصوت')), findsOneWidget);
+    hold.complete();
+    await stop(t);
+  });
 
   testWidgets('create a deck, add cards, search, practise', (t) async {
     await start(t, 'ar');

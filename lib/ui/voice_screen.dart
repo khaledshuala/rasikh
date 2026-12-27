@@ -42,6 +42,26 @@ Future<bool> offerVoice(BuildContext context) async {
   return true;
 }
 
+/// Starts reading aloud with [read], and stops it while something is being read.
+class ReadAloudButton extends StatelessWidget {
+  const ReadAloudButton(this.read, {super.key});
+  final Future<void> Function() read;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+        valueListenable: App.I.speech.reading,
+        builder: (context, on, _) => IconButton(
+          tooltip: tr(on ? 'إيقاف القراءة' : 'قراءة بصوت'),
+          icon: Icon(on ? Icons.stop_circle_outlined : Icons.volume_up_outlined),
+          onPressed: () async {
+            if (on) return App.I.speech.stop();
+            if (await offerVoice(context) || !context.mounted) return;
+            await read();
+          },
+        ),
+      );
+}
+
 class VoiceTile extends StatelessWidget {
   const VoiceTile({super.key});
   @override

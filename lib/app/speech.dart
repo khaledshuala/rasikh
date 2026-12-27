@@ -42,7 +42,7 @@ class Speech {
 
   late VoiceMaker make = _make;
 
-  /// How long the first sentence may take.
+  /// How long one sentence may take.
   Duration patience = const Duration(seconds: 25);
 
   /// Plays a file to its end or until [stop].
@@ -53,45 +53,96 @@ class Speech {
 
   bool get _natural => naturalVoice() != null && pack.installed;
 
-  /// Returns when everything has been read or [stop] was called.
-  Future<void> speak(String text, {String lang = '', double rate = 0.5, int? voice}) async {
+  /// True while a text is being read.
+  final reading = ValueNotifier(false);
+
+  /// Reads [text] and returns true when it was read to its end, false when [stop] or another text cut it short.
+  Future<bool> speak(String text, {String lang = '', double rate = 0.5, int? voice}) async {
     final run = ++_run;
-    await _silence();
-    if (run != _run) return;
-    if (_natural || voice != null) {
-      final parts = spokenParts(text, lang: lang);
-      if (parts.every((x) => VoicePack.languages.contains(x.lang))) {
-        final done = await _speakNaturally(parts, voice ?? naturalVoice()!, .5 + rate, run);
-        if (done || run != _run) return;
+    reading.value = true;
+    try {
+      await _silence();
+      if (run != _run) return false;
+      if (_natural || voice != null) {
+        final parts = spokenParts(text, lang: lang);
+        if (parts.every((x) => VoicePack.languages.contains(x.lang))) {
+          final done = await _speakNaturally(parts, voice ?? naturalVoice()!, rate, run);
+          if (run != _run) return false;
+          if (done) return true;
+        }
       }
+      await phone(text, lang, rate);
+      return run == _run;
+    } finally {
+      if (run == _run) reading.value = false;
     }
-    await phone(text, lang, rate);
   }
 
+  /// How many sentences are made ahead of the one being read.
+  static const _ahead = 3;
+
   /// False when the natural voice failed before the first word, so that the phone can read instead.
-  Future<bool> _speakNaturally(List<SpokenPart> parts, int voice, double speed, int run) async {
-    var begun = false;
-    try {
-      Future<String>? next;
+  /// Later a sentence that fails is read by the phone and the reading goes on.
+  Future<bool> _speakNaturally(List<SpokenPart> parts, int voice, double rate, int run) async {
+    // The memory of the voice must not be released in the middle of this text.
+    _rest?.cancel();
+    final made = [for (final _ in parts) Completer<String>()..future.ignore()];
+    var at = 0;
+    var moved = Completer<void>();
+    Future<void> makeAll() async {
       for (final (i, part) in parts.indexed) {
-        // A phone that is too slow for the voice reads with its own; the sentence is still made and kept.
-        final file = await (next ?? make(part, voice).timeout(patience));
-        if (run != _run) return true;
-        // The next sentence is made while this one plays.
-        next = i + 1 < parts.length ? make(parts[i + 1], voice) : null;
-        next?.ignore();
-        begun = true;
-        await play(file, speed);
+        while (run == _run && i > at + _ahead) {
+          await moved.future;
+        }
+        if (run != _run) return;
+        try {
+          made[i].complete(await make(part, voice).catchError((Object _) => make(part, voice)));
+        } catch (e) {
+          made[i].completeError(e);
+        }
+      }
+    }
+
+    unawaited(makeAll());
+    try {
+      for (final (i, part) in parts.indexed) {
+        at = i;
+        moved.complete();
+        moved = Completer<void>();
+        try {
+          // A phone that is too slow for the voice reads with its own; the sentence is still made and kept.
+          final file = await made[i].future.timeout(patience);
+          if (run != _run) return true;
+          await _playSurely(file, .5 + rate);
+        } catch (e) {
+          debugPrint('voice: $e');
+          if (run != _run) return true;
+          if (i == 0) return false;
+          await phone(part.text, part.lang, rate).catchError((Object e) => debugPrint('voice: $e'));
+        }
         if (run != _run) return true;
       }
       return true;
+    } finally {
+      moved.complete();
+      // The voice holds a lot of memory; it is let go when nobody listens.
+      if (run == _run) {
+        _rest?.cancel();
+        _rest = Timer(const Duration(minutes: 3), releaseVoice);
+      }
+    }
+  }
+
+  /// A player that broke is replaced once.
+  Future<void> _playSurely(String file, double speed) async {
+    try {
+      await play(file, speed);
     } catch (e) {
       debugPrint('voice: $e');
-      return begun;
-    } finally {
-      _rest?.cancel();
-      // The voice holds a lot of memory; it is let go when nobody listens.
-      _rest = Timer(const Duration(minutes: 3), releaseVoice);
+      final broken = _player;
+      _player = null;
+      unawaited(broken?.dispose().catchError((Object _) {}));
+      await play(file, speed);
     }
   }
 
@@ -138,7 +189,7 @@ class Speech {
   Future<void> _play(String path, double speed) async {
     final player = _player ??= AudioPlayer();
     final halt = _halt = Completer<void>();
-    final ended = player.onPlayerComplete.first;
+    final ended = player.onPlayerComplete.first..ignore();
     await player.play(DeviceFileSource(path));
     // Changes the pace and keeps the pitch.
     await player.setPlaybackRate(speed);
@@ -171,7 +222,7 @@ class Speech {
   // ---- the voice of the phone
 
   Future<void> _speakByPhone(String text, String lang, double rate) async {
-    final plain = plainText(text);
+    final run = _run, plain = plainText(text);
     if (plain.isEmpty) return;
     if (!_ready) {
       await _tts.awaitSpeakCompletion(true);
@@ -179,12 +230,16 @@ class Speech {
     }
     await _tts.setLanguage(lang.isEmpty ? guessLanguage(plain) : lang);
     await _tts.setSpeechRate(rate);
-    // Android refuses longer texts in one go.
-    await _tts.speak(plain.length > 3900 ? plain.substring(0, 3900) : plain);
+    // Android refuses long texts in one go, and some voices give up in the middle of them.
+    for (final piece in pieces(plain, 600)) {
+      if (run != _run) return;
+      await _tts.speak(piece);
+    }
   }
 
   Future<void> stop() {
     _run++;
+    reading.value = false;
     return _silence();
   }
 

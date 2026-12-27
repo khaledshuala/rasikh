@@ -9,7 +9,29 @@ class Compact {
   final String text;
   final List<int> at;
 
+  /// Pages are compared with many quotations, so their reduced texts are kept for a while.
+  static final _pages = <String, Compact>{};
+
   factory Compact(String s) {
+    if (s.length < 400) return Compact._of(s);
+    final known = _pages.remove(s) ?? Compact._of(s);
+    if (_pages.length >= 120) _pages.remove(_pages.keys.first);
+    return _pages[s] = known;
+  }
+
+  /// What is left of a character that is not plain ASCII.
+  static final _folded = <int, String>{};
+  static String _fold(String char) {
+    final out = StringBuffer();
+    final folded = unorm.nfkd(char).toLowerCase().replaceAll('ß', 'ss').replaceAll('ى', 'ي').replaceAll('ة', 'ه');
+    for (final r in folded.runes) {
+      final c = String.fromCharCode(_digit(r));
+      if (_letter.hasMatch(c) && r != 0x640) out.write(c);
+    }
+    return '$out';
+  }
+
+  factory Compact._of(String s) {
     final out = StringBuffer();
     final at = <int>[];
     for (var i = 0; i < s.length; i++) {
@@ -22,14 +44,10 @@ class Compact {
         }
         continue;
       }
-      final folded = unorm.nfkd(s[i]).toLowerCase().replaceAll('ß', 'ss').replaceAll('ى', 'ي').replaceAll('ة', 'ه');
-      for (final r in folded.runes) {
-        final c = String.fromCharCode(_digit(r));
-        if (!_letter.hasMatch(c) || r == 0x640) continue;
-        out.write(c);
-        for (var k = 0; k < c.length; k++) {
-          at.add(i);
-        }
+      final c = _folded[u] ??= _fold(s[i]);
+      out.write(c);
+      for (var k = 0; k < c.length; k++) {
+        at.add(i);
       }
     }
     return Compact._(out.toString(), at);

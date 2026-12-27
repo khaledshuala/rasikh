@@ -9,6 +9,8 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.view.WindowManager
 import android.widget.RemoteViews
@@ -22,6 +24,11 @@ import java.io.File
 class MainActivity : FlutterActivity() {
     private var channel: MethodChannel? = null
     private var shared: String? = null
+    private var screenWanted = false
+    private val readingDone = Runnable { setReading(false) }
+    private val bookDone = Runnable { AwakeService.stop(this, BookService::class.java) }
+    private val main = Handler(Looper.getMainLooper())
+    private var reading = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // After a restart by the system the same intent is delivered again; it was already handled.
@@ -51,8 +58,36 @@ class MainActivity : FlutterActivity() {
                     when (call.method) {
                         "takeSharedText" -> { result.success(shared); shared = null }
                         "keepScreenOn" -> {
-                            if (call.arguments == true) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                            else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                            screenWanted = call.arguments == true
+                            keepScreen()
+                            result.success(null)
+                        }
+                        "reading" -> {
+                            main.removeCallbacks(readingDone)
+                            if (call.argument<Boolean>("on") == true) {
+                                if (!reading) {
+                                    AwakeService.onStop[ReadingService::class.java] = {
+                                        setReading(false)
+                                        channel?.invokeMethod("stopReading", null)
+                                    }
+                                    AwakeService.start(this@MainActivity, ReadingService::class.java, call.argument<String>("title") ?: "", call.argument<String>("stop") ?: "")
+                                }
+                                setReading(true)
+                            } else {
+                                // A short pause between two cards or pages is not the end; a service cannot be started from the lock screen.
+                                main.postDelayed(readingDone, 8000)
+                            }
+                            result.success(null)
+                        }
+                        "book" -> {
+                            main.removeCallbacks(bookDone)
+                            if (call.argument<Boolean>("on") == true) {
+                                AwakeService.onStop[BookService::class.java] = { channel?.invokeMethod("stopBook", null) }
+                                AwakeService.start(this@MainActivity, BookService::class.java, call.argument<String>("title") ?: "", call.argument<String>("stop") ?: "")
+                            } else {
+                                // A service must have shown its notification before it may be stopped.
+                                main.postDelayed(bookDone, 3000)
+                            }
                             result.success(null)
                         }
                         "updateWidget" -> {
@@ -81,6 +116,26 @@ class MainActivity : FlutterActivity() {
                 }
             }
         }
+    }
+
+    private fun keepScreen() {
+        if (screenWanted || reading) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+
+    private fun setReading(on: Boolean) {
+        reading = on
+        keepScreen()
+        if (!on) AwakeService.stop(this, ReadingService::class.java)
+    }
+
+    override fun onDestroy() {
+        main.removeCallbacks(readingDone)
+        main.removeCallbacks(bookDone)
+        AwakeService.onStop.clear()
+        AwakeService.stop(this, ReadingService::class.java)
+        AwakeService.stop(this, BookService::class.java)
+        super.onDestroy()
     }
 
     private fun installApk(path: String) {

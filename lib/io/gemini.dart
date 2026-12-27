@@ -46,7 +46,7 @@ class GeminiClient extends AiClient {
 
   @override
   Future<AiAnswer> ask(String model, List<AiPart> parts, Map<String, Object?> item) async {
-    final (status, reply) = await send('POST', '/models/$model:generateContent', {
+    final (status, reply) = await send('POST', '/models/$model:streamGenerateContent?alt=sse', {
       'contents': [
         {
           'role': 'user',
@@ -93,6 +93,7 @@ class GeminiClient extends AiClient {
   static AiAnswer _read(Object? reply) {
     final c = reply is Map && reply['candidates'] is List ? (reply['candidates'] as List).firstOrNull : null;
     final reason = c is Map ? c['finishReason'] : 'BLOCKED';
+    if (reason == 'BROKEN') return const AiFault(500);
     if (reason != null && reason != 'STOP') return AiCut('$reason');
     final parts = switch (c) { {'content': {'parts': final List<Object?> p}} => p, _ => const <Object?>[] };
     return AiReply([
@@ -103,6 +104,24 @@ class GeminiClient extends AiClient {
 
   Future<(int, Object?)> send(String method, String path, Object? body) async {
     final r = await aiHttp(method, '$base$path', {'x-goog-api-key': apiKey}, body);
-    return (r.status, r.json);
+    return (r.status, r.events.isEmpty ? r.json : _whole(r.events));
+  }
+
+  /// The pieces of a streamed answer as one. Streaming keeps the connection alive while the model works.
+  static Object? _whole(List<Map<String, Object?>> events) {
+    final parts = <Object?>[];
+    Object? reason;
+    var any = false;
+    for (final e in events) {
+      if (e case {'candidates': [final Map<String, Object?> c, ...]}) {
+        any = true;
+        reason = c['finishReason'] ?? reason;
+        if (c case {'content': {'parts': final List<Object?> p}}) parts.addAll(p);
+      }
+    }
+    // A stream that ends without a reason was broken off.
+    return any
+        ? {'candidates': [{'finishReason': reason ?? 'BROKEN', 'content': {'parts': parts}}]}
+        : events.last;
   }
 }

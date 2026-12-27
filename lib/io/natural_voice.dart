@@ -160,7 +160,10 @@ void _work(_Setup s) {
       if (audio.samples.isEmpty) throw StateError('no sound');
       final sound = trimmed(audio.samples, audio.sampleRate);
       final seconds = audio.samples.length / audio.sampleRate;
-      if (seconds > 1.5 && watch.elapsedMilliseconds / 1000 > seconds * .8 && ++slow >= 2) steps = 6;
+      if (seconds > 1.5 && watch.elapsedMilliseconds / 1000 > seconds * .8 && ++slow >= 2 && steps > 5) {
+        steps = steps == 8 ? 6 : 5;
+        slow = 0;
+      }
       final part = File('${job.out}.part')..writeAsBytesSync(wav(sound, audio.sampleRate, job.pauseMs));
       part.renameSync(job.out);
       s.port.send((job.id, job.out));

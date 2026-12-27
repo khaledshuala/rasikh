@@ -104,3 +104,12 @@ Accounts, cloud sync, public deck marketplace, iOS/desktop builds, LaTeX, video 
 9. Phone too slow for the voice: the voice of the phone reads when the first sentence takes over 25 seconds; fewer passes after two slow sentences; sentences are kept as sound files for the next time.
 10. The voice repeats or swallows syllables in long or slow sentences: parts longer than 75 characters are cut at commas and
     colons, every part is made at a fixed pace (1.3 in Arabic, 1.1 otherwise; measured with speech recognition), and the reading speed is set in the player, not in the voice.
+11. The screen goes off or the phone is locked while reading: a media service with a notification ("stop") keeps the app awake,
+    and the screen stays on until the user turns it off.
+12. One sentence or the player fails: tried again, then the phone reads that sentence, and the reading goes on. Texts for the
+    voice of the phone are cut into pieces of 600 characters. In the reader the next page follows by itself.
+13. Book work and a bad connection, a busy service or a limit per minute: tried again after 5, 10, 20, 40 and 60 seconds for
+    about ten minutes and said on the screen; "stop" ends a wait at once. Answers are streamed, so long ones do not time out.
+14. Book work with the screen off or another app open: a data service with a notification ("stop") keeps it running. Android 15
+    ends such services after some hours a day; what is finished is saved.
+15. A big PDF: "copying" is shown while the file arrives, the copy in the cache is moved instead of copied again.

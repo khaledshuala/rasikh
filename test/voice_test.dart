@@ -184,11 +184,46 @@ void main() {
     tearDown(() => speech.releaseVoice());
 
     test('prepares the next sentence while one plays, in order', () async {
-      await speech.speak('Eins ist gut. Zwei ist besser. Drei ist genug.', lang: 'de-DE');
-      expect(log, [
-        'make Eins ist gut.', 'make Zwei ist besser.', 'play Eins ist gut.', //
-        'make Drei ist genug.', 'play Zwei ist besser.', 'play Drei ist genug.',
-      ]);
+      final all = [for (var i = 1; i <= 8; i++) 'Das ist ${'gut ' * i}so.'];
+      expect(await speech.speak(all.join(' '), lang: 'de-DE'), isTrue);
+      List<String> only(String what) => [for (final l in log) if (l.startsWith(what)) l.substring(what.length + 1)];
+      expect(only('make'), all);
+      expect(only('play'), all);
+      // At most three sentences are made ahead of the one being read.
+      expect(log.take(log.indexOf('play ${all[0]}')).length, lessThanOrEqualTo(4));
+      expect(log.take(log.indexOf('play ${all[1]}')).where((l) => l.startsWith('make')).length, lessThanOrEqualTo(5));
+    });
+
+    test('a sentence that fails is tried again, then read by the phone, and the reading goes on', () async {
+      final make = speech.make;
+      var once = true;
+      speech
+        ..make = ((part, voice) async {
+          if (part.text.startsWith('Zwei') && once) {
+            once = false;
+            throw StateError('no sound');
+          }
+          if (part.text.startsWith('Drei')) throw StateError('no sound');
+          return make(part, voice);
+        })
+        ..phone = (text, lang, rate) async => log.add('phone $text');
+      expect(await speech.speak('Eins ist gut. Zwei ist besser. Drei ist genug. Vier ist viel.', lang: 'de'), isTrue);
+      expect(log.where((l) => !l.startsWith('make')),
+          ['play Eins ist gut.', 'play Zwei ist besser.', 'phone Drei ist genug.', 'play Vier ist viel.']);
+    });
+
+    test('a player that breaks once does not end the reading', () async {
+      var broken = true;
+      speech.play = (path, speed) async {
+        if (broken && path.startsWith('Zwei')) {
+          broken = false;
+          throw StateError('player');
+        }
+        log.add('play $path');
+      };
+      expect(await speech.speak('Eins ist gut. Zwei ist besser. Drei ist genug.', lang: 'de'), isTrue);
+      expect(log.where((l) => l.startsWith('play')), ['play Eins ist gut.', 'play Zwei ist besser.', 'play Drei ist genug.']);
+      expect(speech.reading.value, isFalse);
     });
 
     test('stops at once and a new text replaces the old one', () async {

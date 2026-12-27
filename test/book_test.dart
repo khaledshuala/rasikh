@@ -101,6 +101,20 @@ void main() {
     expect(numbersMissing('80 %', '، 60 من ١٠ %'), ['80']);
   });
 
+  test('a full part of an Arabic book is checked without holding up the screen', () {
+    final pages = {for (var p = 1; p <= 14; p++) p: [for (var i = 0; i < 430; i++) 'كلمةٌ${p * 1000 + i}'].join(' ')};
+    final drafts = [
+      for (var i = 0; i < 45; i++)
+        Draft(reading: false, front: 'سؤال', back: 'جواب', evidence: [
+          for (var k = 0; k < 6; k++)
+            (page: 1, quote: k == 5 && i.isOdd ? 'عبارة لا توجد في الكتاب إطلاقاً' : 'كلمة${(i % 14 + 1) * 1000 + k} كلمة${(i % 14 + 1) * 1000 + k + 1} كلمة${(i % 14 + 1) * 1000 + k + 2}')
+        ])
+    ];
+    final w = Stopwatch()..start();
+    expect(proven(drafts, pages).length, 23);
+    expect(w.elapsedMilliseconds, lessThan(1500));
+  });
+
   group('chapters', () {
     List<String> pages(int n) => List.filled(n, 'x');
     List<String> cut(List<Outline> o, List<String> p) => [

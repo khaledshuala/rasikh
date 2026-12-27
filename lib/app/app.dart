@@ -51,6 +51,16 @@ class App {
     final store = await Store.open(
         databaseFactory, p.join(await getDatabasesPath(), 'rasikh.db'), Directory(p.join(docs.path, 'media')));
     I = App(store: store, settings: await Settings.load(), docs: docs, temp: temp, factory: databaseFactory);
+    final speech = I.speech;
+    speech.reading.addListener(() =>
+        Native.reading(speech.reading.value, title: tr('راسخ يقرأ لك'), stop: tr('إيقاف القراءة')));
+    var busy = false;
+    I.books.addListener(() {
+      final on = I.books.job != null;
+      if (on == busy) return;
+      busy = on;
+      Native.book(on, title: tr('راسخ يلخّص كتابك'), stop: tr('إيقاف التلخيص'));
+    });
     await I.loadExam();
     await I.books.load();
     Tr.lang = Tr.resolve(I.settings.language);

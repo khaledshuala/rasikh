@@ -250,12 +250,7 @@ class _StudyScreenState extends State<StudyScreen> {
                               children: [
                                 Align(
                                   alignment: AlignmentDirectional.centerEnd,
-                                  child: IconButton(
-                                      onPressed: () async {
-                                        if (!await offerVoice(context) && mounted) await _speak(_revealed && !reading);
-                                      },
-                                      tooltip: tr('قراءة بصوت'),
-                                      icon: const Icon(Icons.volume_up_outlined)),
+                                  child: ReadAloudButton(() => _speak(_revealed && !reading)),
                                 ),
                                 if (!_revealed || c.type == CardType.basic || reading)
                                   CardFace(c, answer: false, backFirst: _backFirst),

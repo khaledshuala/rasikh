@@ -84,6 +84,10 @@ class Books extends ChangeNotifier {
   String? failedBook;
   final _queue = <int>[];
   var _stop = false;
+  AiTeam? _team;
+
+  /// The AI is busy or the connection is gone; the work goes on by itself.
+  var waitingForAi = false;
 
   int get waiting => _queue.length;
 
@@ -120,15 +124,15 @@ class Books extends ChangeNotifier {
 
   Future<void> _save(Book b) => _write(_data(b.id), b.toJson());
 
-  /// Copies the file into the app and finds its chapters. The same file is added once.
+  /// Takes the file into the app, with [move] without a second copy, and finds its chapters. The same file is added once.
   Future<Result<Book>> add(File source, String title,
-          {required String Function(int from, int to) partName, required String frontName, void Function(int page, int of)? onPage}) =>
+          {required String Function(int from, int to) partName, required String frontName, void Function(int page, int of)? onPage, bool move = false}) =>
       guard(ErrorCode.bookFile, 'تعذّر فتح ملف PDF.', () async {
         final id = (await sha1.bind(source.openRead()).first).toString().substring(0, 20);
         final known = list.where((b) => b.id == id).firstOrNull;
         if (known != null) return known;
         await dir.create(recursive: true);
-        final file = await source.copy(pdf(id).path);
+        final file = move ? await _moved(source, pdf(id).path) : await source.copy(pdf(id).path);
         try {
           final doc = await open(file);
           try {
@@ -155,6 +159,14 @@ class Books extends ChangeNotifier {
           rethrow;
         }
       });
+
+  static Future<File> _moved(File f, String to) async {
+    try {
+      return await f.rename(to);
+    } on FileSystemException {
+      return f.copy(to); // on another disk
+    }
+  }
 
   /// Removes the file, and with [cards] also everything made from it.
   Future<void> remove(Book b, {required bool cards}) async {
@@ -192,6 +204,7 @@ class Books extends ChangeNotifier {
   void stop() {
     _stop = true;
     _queue.clear();
+    _team?.halt();
     notifyListeners();
   }
 
@@ -205,6 +218,12 @@ class Books extends ChangeNotifier {
     _stop = false;
     error = null;
     failedBook = null;
+    _team = ai.team
+      ..patient = true
+      ..onWait = (on) {
+        waitingForAi = on;
+        notifyListeners();
+      };
     _queue
       ..clear()
       ..addAll(chapters);
@@ -213,11 +232,17 @@ class Books extends ChangeNotifier {
     final r = await guard(ErrorCode.network, 'انقطع الاتصال. تأكد من الإنترنت ثم أكمل من حيث توقفت.', () async {
       final d = doc = await open(pdf(b.id));
       while (_queue.isNotEmpty && !_stop) {
-        await _chapter(b, d, _queue.removeAt(0), ai, language);
+        try {
+          await _chapter(b, d, _queue.removeAt(0), ai, language);
+        } on Halted {
+          return;
+        }
       }
     });
     await doc?.close();
     _queue.clear();
+    _team = null;
+    waitingForAi = false;
     job = null;
     error = r.errorOrNull;
     if (error != null) {

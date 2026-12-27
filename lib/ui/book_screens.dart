@@ -7,7 +7,6 @@ import 'package:path/path.dart' as p;
 
 import '../app/app.dart';
 import '../app/books.dart';
-import '../app/native.dart';
 import '../core/result.dart';
 import '../data/models.dart';
 import '../data/store.dart';
@@ -26,32 +25,45 @@ import 'study_screen.dart';
 
 /// Lets the user pick a PDF, finds its chapters and opens it.
 Future<void> addBook(BuildContext context) async {
-  final f = await FilePicker.pickFile(type: FileType.custom, allowedExtensions: ['pdf']);
+  VoidCallback? close;
+  final f = await FilePicker.pickFile(
+      type: FileType.custom,
+      allowedExtensions: ['pdf'],
+      // A large file, or one in a cloud folder, takes a while to arrive.
+      onFileLoading: (s) {
+        if (s == FilePickerStatus.picking && close == null && context.mounted) close = _busy(context, () => tr('ينسخ الملف…'));
+      });
+  close?.call();
   if (f != null && context.mounted) await takeBook(context, f);
 }
 
 /// Books of any size: the file is copied and read page by page, never loaded as a whole.
 Future<void> takeBook(BuildContext context, PlatformFile f) async {
   var file = File(f.xFile.path);
-  File? copy;
   if (!await file.exists()) {
+    if (!context.mounted) return;
     // Only an address inside another app, for example in a cloud folder.
-    file = copy = File(p.join(App.I.temp.path, 'book.pdf'));
+    file = File(p.join(App.I.temp.path, 'book.pdf'));
+    final close = _busy(context, () => tr('ينسخ الملف…'));
     try {
-      await f.xFile.openRead().cast<List<int>>().pipe(copy.openWrite());
+      await f.xFile.openRead().cast<List<int>>().pipe(file.openWrite());
+      close();
     } catch (e) {
       debugPrint('book: $e');
+      close();
       if (context.mounted) toast(context, tr('تعذّرت قراءة الملف.'));
       return;
     }
   }
-  if (context.mounted) await openBookFile(context, file, p.basenameWithoutExtension(f.name), copy: copy);
+  // Android hands over a copy in the cache of the app; it is moved, so a big book needs its space only once.
+  final own = p.isWithin(App.I.temp.path, file.path);
+  if (context.mounted) await openBookFile(context, file, p.basenameWithoutExtension(f.name), own: own);
 }
 
-/// [copy] is a temporary file that is deleted once the book has been taken over.
-Future<void> openBookFile(BuildContext context, File file, String name, {File? copy}) async {
-  final at = ValueNotifier<(int, int)?>(null);
-  unawaited(showDialog<void>(
+/// Shows that something is going on until the returned function is called.
+VoidCallback _busy(BuildContext context, String Function() text, [Listenable? changes]) {
+  final nav = Navigator.of(context, rootNavigator: true);
+  final route = DialogRoute<void>(
     context: context,
     barrierDismissible: false,
     builder: (_) => PopScope(
@@ -60,24 +72,33 @@ Future<void> openBookFile(BuildContext context, File file, String name, {File? c
         content: Row(children: [
           const CircularProgressIndicator(),
           const SizedBox(width: 18),
-          Expanded(
-            child: ValueListenableBuilder(
-              valueListenable: at,
-              builder: (_, x, _) => Text([
-                tr('يقرأ الكتاب ويبحث عن فصوله…'),
-                if (x != null) isolate('${x.$1} / ${x.$2}'),
-              ].join('\n')),
-            ),
-          ),
+          Expanded(child: ListenableBuilder(listenable: changes ?? const AlwaysStoppedAnimation(0), builder: (_, _) => Text(text()))),
         ]),
       ),
     ),
-  ));
+  );
+  nav.push(route);
+  return () {
+    if (route.isActive) nav.removeRoute(route);
+  };
+}
+
+/// [own] is true for a temporary file that is not needed afterwards.
+Future<void> openBookFile(BuildContext context, File file, String name, {bool own = false}) async {
+  final at = ValueNotifier<(int, int)?>(null);
+  final close = _busy(
+      context,
+      () => [
+            tr('يقرأ الكتاب ويبحث عن فصوله…'),
+            if (at.value case final x?) isolate('${x.$1} / ${x.$2}'),
+          ].join('\n'),
+      at);
   final r = await App.I.books.add(file, name.replaceAll('_', ' ').trim(),
+      move: own,
       partName: (a, b) => tr('صفحات {a}–{b}', {'a': a, 'b': b}), frontName: tr('الصفحات الأولى'), onPage: (i, n) => at.value = (i, n));
-  if (copy != null) await copy.delete();
+  if (own && await file.exists()) await file.delete();
+  close();
   if (!context.mounted) return;
-  Navigator.pop(context);
   switch (r) {
     case Ok(:final value):
       await push<void>(context, BookScreen(value));
@@ -181,29 +202,6 @@ class BookScreen extends StatefulWidget {
 class _BookScreenState extends State<BookScreen> {
   Book get _book => widget.book;
   Books get _books => App.I.books;
-  var _awake = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _books.addListener(_keepAwake);
-    _keepAwake();
-  }
-
-  @override
-  void dispose() {
-    _books.removeListener(_keepAwake);
-    if (_awake) Native.keepScreenOn(false);
-    super.dispose();
-  }
-
-  /// Android stops the work soon after the screen goes dark.
-  void _keepAwake() {
-    final on = _books.job != null;
-    if (on == _awake) return;
-    _awake = on;
-    Native.keepScreenOn(on);
-  }
 
   Future<_BookData> _load() async {
     final infos = {for (final d in await App.I.store.deckInfos(DateTime.now(), books: true)) d.deck.id: d};
@@ -354,7 +352,7 @@ class _BookScreenState extends State<BookScreen> {
           if (job != null && c != null) ...[
             Text(isolate(c.title), style: t.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
             const SizedBox(height: 6),
-            Text(switch (job.step) {
+            Text(_books.waitingForAi ? tr('الخدمة مشغولة أو الاتصال مقطوع. يعيد المحاولة تلقائياً…') : switch (job.step) {
               BookStep.reading => tr('يقرأ الصفحات…'),
               BookStep.scanning => tr('يقرأ الصفحات المصوّرة {a}–{b}…', {'a': job.from, 'b': job.to}),
               BookStep.writing => tr('يلخّص الصفحات {a}–{b}…', {'a': job.from, 'b': job.to}),
@@ -369,7 +367,7 @@ class _BookScreenState extends State<BookScreen> {
             Text(
                 [
                   if (_books.waiting > 0) tr('ينتظر بعده {n} فصل.', {'n': _books.waiting}),
-                  tr('أبقِ التطبيق مفتوحاً. ما انتهى محفوظ.'),
+                  tr('يستمر العمل حتى لو أطفأت الشاشة. ما انتهى محفوظ.'),
                 ].join(' '),
                 style: t.bodySmall),
             TextButton.icon(onPressed: _books.stop, icon: const Icon(Icons.stop_circle_outlined), label: Text(tr('إيقاف'))),

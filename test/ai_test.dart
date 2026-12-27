@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -247,7 +248,7 @@ void main() {
             7,
           ]));
       expect((await cards()).valueOrNull!.map((c) => c.type), [CardType.basic, CardType.reading]);
-      expect(got.last.path, '/models/gemini-3-flash:generateContent');
+      expect(got.last.path, '/models/gemini-3-flash:streamGenerateContent');
       final schema = (got.last.body['generationConfig'] as Map)['responseSchema'] as Map;
       expect(schema['type'], 'ARRAY');
       expect(((schema['items'] as Map)['properties'] as Map)['kind'], {'type': 'STRING', 'enum': ['question', 'reading']});
@@ -266,6 +267,54 @@ void main() {
       }
       reply = (_) => (400, {'error': {'message': 'API_KEY_INVALID'}});
       expect((await cards()).errorOrNull?.errorCode, ErrorCode.aiKey);
+    });
+  });
+
+  test('Gemini: a streamed answer is put together, a broken one is a fault', () async {
+    String event(String text, [String? end]) => jsonEncode({'candidates': [{'content': {'parts': [{'text': text}]}, 'finishReason': ?end}]});
+    var events = [event('[{"a":'), event('"b"}]'), event('', 'STOP')];
+    final s = await HttpServer.bind('127.0.0.1', 0);
+    s.listen((r) async {
+      expect(r.uri.queryParameters['alt'], 'sse');
+      await r.drain<void>();
+      r.response.headers.contentType = ContentType('text', 'event-stream');
+      r.response.write([for (final e in events) 'data: $e\r\n\r\n'].join());
+      await r.response.close();
+    });
+    final c = GeminiClient(apiKey: 'k', base: 'http://127.0.0.1:${s.port}');
+    expect(parseItems((await c.ask('m', const [AiText('x')], item) as AiReply).text), [{'a': 'b'}]);
+    events = events.sublist(0, 2);
+    expect(await c.ask('m', const [AiText('x')], item), isA<AiFault>());
+    await s.close(force: true);
+  });
+
+  group('patience', () {
+    test('a broken connection is waited for only in long work', () async {
+      var n = 0;
+      AiAnswer flaky(String _) => n++ < 5 ? throw const SocketException('gone') : const AiReply('{"items":[]}');
+      final waits = <int>[], seen = <bool>[];
+      final t = AiTeam(Fake(AiService.gemini, ['g1'], flaky), wait: (d) async => waits.add(d.inSeconds))
+        ..patient = true
+        ..onWait = seen.add;
+      expect(await t.ask(AiRole.write, const [], item), isEmpty);
+      expect(waits, [5, 10, 20, 40, 60]);
+      expect(seen, [for (var i = 0; i < 5; i++) ...[true, false]]);
+      n = 0;
+      await expectLater(AiTeam(Fake(AiService.gemini, ['g1'], flaky), wait: (_) async {}).ask(AiRole.write, const [], item),
+          throwsA(isA<SocketException>()));
+    });
+    test('models that are asked too often rest and are asked again', () async {
+      var n = 0;
+      final f = Fake(AiService.gemini, ['g1', 'g2'], (_) => n++ < 12 ? const AiWait(Duration(seconds: 30)) : const AiReply('{"items":[]}'));
+      final t = AiTeam(f, wait: (_) async {})..patient = true;
+      expect(await t.ask(AiRole.write, const [], item), isEmpty);
+    });
+    test('stop ends a wait at once', () async {
+      final t = AiTeam(Fake(AiService.gemini, ['g1'], (_) => const AiFault(503)), wait: (_) => Completer<void>().future)..patient = true;
+      final r = expectLater(t.ask(AiRole.write, const [], item), throwsA(isA<Halted>()));
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      t.halt();
+      await r;
     });
   });
 

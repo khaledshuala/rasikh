@@ -106,4 +106,13 @@ void main() {
     const whole = 'احتشاء عضلة القلب هو موت جزء من عضلة القلب بسبب انسداد شريان تاجي كبير مفاجئ';
     expect(spokenParts(whole, lang: 'ar').single.text, '$whole.');
   });
+
+  test('a long text for the voice of the phone is cut without losing a word', () {
+    final text = [for (var i = 0; i < 900; i++) 'كلمة$i${i % 9 == 8 ? '.' : ''}'].join(' ');
+    final cut = pieces(text, 600);
+    expect(cut.every((p) => p.length <= 600), isTrue);
+    expect(cut.join(' '), text);
+    expect(cut.first.endsWith('.'), isTrue);
+    expect(pieces('أ' * 1500, 600).join(), 'أ' * 1500);
+  });
 }

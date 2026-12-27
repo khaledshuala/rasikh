@@ -464,3 +464,19 @@ String _numbers(String text, String lang) {
   out.write(t.substring(at));
   return out.toString();
 }
+
+/// Cuts [text] into pieces of at most [longest] characters, at the end of a sentence or line where there is one.
+List<String> pieces(String text, int longest) {
+  final out = <String>[];
+  var rest = text.trim();
+  while (rest.length > longest) {
+    final head = rest.substring(0, longest);
+    var at = head.lastIndexOf(RegExp(r'[.!?؟\n](?=\s)'));
+    if (at < longest ~/ 4) at = head.lastIndexOf(RegExp(r'\s'));
+    if (at < longest ~/ 4) at = longest - 1;
+    out.add(rest.substring(0, at + 1).trim());
+    rest = rest.substring(at + 1).trim();
+  }
+  if (rest.isNotEmpty) out.add(rest);
+  return out;
+}

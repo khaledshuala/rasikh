@@ -83,6 +83,11 @@ class TooMuch implements Exception {
   final String reason;
 }
 
+/// The user stopped the work.
+class Halted implements Exception {
+  const Halted();
+}
+
 /// One AI service with the key of the user. Requests go straight from the phone to that service.
 abstract class AiClient {
   AiClient(this.apiKey, {this.model = ''});
@@ -209,36 +214,90 @@ class AiTeam {
     return all;
   }
 
+  /// For long work that nobody watches: a broken connection or a busy service is waited for, up to about ten minutes.
+  /// Otherwise the user sees the problem soon.
+  var patient = false;
+
+  /// Models that were asked too often and may be asked again after a pause.
+  final _tired = <(AiClient, String)>{};
+  final _halt = Completer<Never>()..future.ignore();
+
+  /// Told true while the team waits for the connection or for a busy service, and false when it goes on.
+  void Function(bool waiting)? onWait;
+
+  /// Ends the running request and every wait at once with [Halted].
+  void halt() {
+    if (!_halt.isCompleted) _halt.completeError(const Halted());
+  }
+
+  Future<T> _orHalt<T>(Future<T> f) => Future.any([f, _halt.future]);
+
+  Future<void> _pause(Duration d) async {
+    onWait?.call(true);
+    try {
+      await _orHalt(wait(d));
+    } finally {
+      onWait?.call(false);
+    }
+  }
+
+  /// 5, 10, 20, 40 and then 60 seconds.
+  static Duration _delay(int n) => Duration(seconds: n > 4 ? 60 : 5 << (n - 1));
+
+  /// Runs [f] again while the connection is broken.
+  Future<T> _connected<T>(Future<T> Function() f) async {
+    for (var n = 1;; n++) {
+      try {
+        return await _orHalt(f());
+      } on IOException {
+        if (n > (patient ? 12 : 1)) rethrow;
+      } on TimeoutException {
+        if (n > (patient ? 3 : 0)) rethrow;
+      }
+      await _pause(_delay(n));
+    }
+  }
+
   Future<List<Map<String, Object?>>> ask(AiRole role, List<AiPart> parts, Map<String, Object?> item) async {
     final images = parts.any((p) => p is AiImage);
-    final line = await _line(role, images: images);
+    var line = await _connected(() => _line(role, images: images));
     final first = role == AiRole.check ? checker ?? writer : writer;
     if (line.isEmpty) fail(ErrorCode.aiResponse, images ? 'لا يوجد لدى {ai} نموذج يقرأ الصور.' : 'لا يوجد لدى {ai} نموذج مناسب الآن.', {'ai': first.name});
-    var waits = 0, faults = 0;
+    final all = List.of(line);
+    var waits = 0, faults = 0, rests = 0;
     while (true) {
-      line.removeWhere(_used.contains);
-      if (line.isEmpty) fail(ErrorCode.aiQuota, 'انتهت حصتك لدى {ai} الآن. أكمل لاحقاً من حيث توقفت.', {'ai': first.name});
+      line.removeWhere((m) => _used.contains(m) || _tired.contains(m));
+      if (line.isEmpty) {
+        line = all.where((m) => !_used.contains(m)).toList();
+        if (line.isEmpty || ++rests > (patient ? 5 : 0)) {
+          fail(ErrorCode.aiQuota, 'انتهت حصتك لدى {ai} الآن. أكمل لاحقاً من حيث توقفت.', {'ai': first.name});
+        }
+        await _pause(const Duration(seconds: 60));
+        _tired.clear();
+      }
       final now = line.first;
-      switch (await now.$1.ask(now.$2, parts, item)) {
+      switch (await _connected(() => now.$1.ask(now.$2, parts, item))) {
         case AiReply(:final text):
           if (role == AiRole.write) _wrote = now;
           return parseItems(text) ?? (throw const TooMuch('FORMAT'));
         case AiCut(:final reason):
           throw TooMuch(reason);
         case AiWait(:final after):
-          if (after > const Duration(seconds: 90) || waits >= 3) {
+          if (after > const Duration(minutes: 10)) {
             _used.add(now);
+          } else if (after > const Duration(seconds: 90) || waits >= 3) {
+            _tired.add(now);
             waits = 0;
           } else {
             waits++;
-            await wait(after);
+            await _pause(after);
           }
         case AiSpent():
           _used.add(now);
         case AiFault(:final status):
-          if (++faults > 4) fail(ErrorCode.aiResponse, 'خدمة {ai} لا تستجيب الآن. حاول لاحقاً.', {'ai': now.$1.name, 'status': status});
-          if (faults == 2 && line.length > 1) line.add(line.removeAt(0));
-          await wait(Duration(seconds: 5 * faults));
+          if (++faults > (patient ? 9 : 3)) fail(ErrorCode.aiResponse, 'خدمة {ai} لا تستجيب الآن. حاول لاحقاً.', {'ai': now.$1.name, 'status': status});
+          if (faults.isEven && line.length > 1) line.add(line.removeAt(0));
+          await _pause(_delay(faults));
       }
     }
   }

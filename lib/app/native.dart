@@ -7,9 +7,20 @@ class Native {
   /// Text another app shared with us; delivered once.
   static Future<String?> takeSharedText() => _call<String>('takeSharedText');
 
-  static void onSharedText(void Function() f) => _c.setMethodCallHandler((c) async {
-        if (c.method == 'sharedText') f();
+  static void listen({required void Function() sharedText, required void Function() stopReading, required void Function() stopBook}) =>
+      _c.setMethodCallHandler((c) async {
+        if (c.method == 'sharedText') sharedText();
+        if (c.method == 'stopReading') stopReading();
+        if (c.method == 'stopBook') stopBook();
       });
+
+  /// While something is read aloud the screen stays on, and the reading goes on when the phone is locked.
+  static Future<void> reading(bool on, {required String title, required String stop}) =>
+      _call('reading', {'on': on, 'title': title, 'stop': stop});
+
+  /// While a book is worked through, the work goes on in the background.
+  static Future<void> book(bool on, {required String title, required String stop}) =>
+      _call('book', {'on': on, 'title': title, 'stop': stop});
 
   static Future<void> keepScreenOn(bool on) => _call('keepScreenOn', on);
 

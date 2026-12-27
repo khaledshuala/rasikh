@@ -88,6 +88,24 @@ class _ReaderScreenState extends State<ReaderScreen> {
     setState(() => _index = i);
   }
 
+  /// Reads this page and the following ones until the last, or until the user stops, turns the page or rates it.
+  Future<void> _readOn() async {
+    while (mounted && _index < _pages.length) {
+      final i = _index, text = sideText(_pages[i], answer: false, backFirst: false), watch = Stopwatch()..start();
+      final done = await App.I.speech.speak(text, lang: widget.deck.backLang, rate: App.I.settings.speechRate);
+      if (!done || !mounted || _index != i || _busy || i + 1 >= _pages.length) return;
+      // The phone has no voice for this language: do not run through the pages in silence.
+      if (text.length > 20 && watch.elapsedMilliseconds < 150) return;
+      // With the screen off nothing is drawn, so an animation would never end.
+      if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+        await _pager.nextPage(duration: const Duration(milliseconds: 260), curve: Curves.easeOut);
+      } else {
+        _pager.jumpToPage(i + 1);
+      }
+      if (_index != i + 1) return;
+    }
+  }
+
   Future<void> _questions() async {
     final cards = widget.questions ?? (await App.I.store.cards(CardFilter(deckIds: {widget.deck.id})))
         .where((c) => c.type != CardType.reading && !c.suspended)
@@ -107,15 +125,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
         title: Text(isolate(widget.deck.name), style: Theme.of(context).textTheme.titleMedium, overflow: TextOverflow.ellipsis),
         actions: [
           if (!last)
-            IconButton(
-              tooltip: tr('قراءة بصوت'),
-              icon: const Icon(Icons.volume_up_outlined),
-              onPressed: () async {
-                if (await offerVoice(context) || !mounted) return;
-                await App.I.speech.speak(sideText(_pages[_index], answer: false, backFirst: false),
-                    lang: widget.deck.backLang, rate: App.I.settings.speechRate);
-              },
-            ),
+            ReadAloudButton(_readOn),
           if (!last) Center(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Text('${_index + 1}/${_pages.length}'))),
         ],
         bottom: PreferredSize(

@@ -33,6 +33,10 @@ class SequenceModel {
       _check(_at<NativeFunction<_P Function(Pointer<_P>)>>(10).asFunction<_P Function(Pointer<_P>)>()(out));
       final options = out.value;
       _check(_at<NativeFunction<_P Function(_P, Int32)>>(24).asFunction<_P Function(_P, int)>()(options, 1));
+      // See NaturalVoice: the kernels for SME phones are not used.
+      _check(_at<NativeFunction<_P Function(_P, Pointer<Utf8>, Pointer<Utf8>)>>(130)
+          .asFunction<_P Function(_P, Pointer<Utf8>, Pointer<Utf8>)>()(
+          options, 'mlas.disable_kleidiai'.toNativeUtf8(allocator: a), '1'.toNativeUtf8(allocator: a)));
       final status = _at<NativeFunction<_P Function(_P, Pointer<Utf8>, _P, Pointer<_P>)>>(7)
           .asFunction<_P Function(_P, Pointer<Utf8>, _P, Pointer<_P>)>()(_env, path.toNativeUtf8(allocator: a), options, out);
       _release(100, options);

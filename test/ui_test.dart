@@ -18,6 +18,7 @@ import 'package:rasikh/io/package.dart';
 import 'package:rasikh/l10n/tr.dart';
 import 'package:rasikh/main.dart';
 import 'package:rasikh/ui/book_screens.dart';
+import 'package:rasikh/ui/book_text_screen.dart';
 import 'package:rasikh/ui/home_screen.dart';
 import 'package:rasikh/ui/import_screen.dart';
 import 'package:rasikh/ui/library_tab.dart';
@@ -216,6 +217,17 @@ void main() {
         await settle(t);
       }
       expect(find.byType(BookScreen), findsOneWidget);
+      // The whole text, to use it elsewhere.
+      String? copied;
+      t.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (m) async {
+        if (m.method == 'Clipboard.setData') copied = (m.arguments as Map)['text'] as String;
+        return null;
+      });
+      await tap(t, find.byTooltip(tr('نص الكتاب للنسخ')));
+      expect(find.byType(BookTextScreen), findsOneWidget);
+      await tap(t, find.text(tr('نسخ النص كله')));
+      expect(copied, contains('Das freie Ende soll 8–10 cm lang sein'));
+      await back(t);
       final fake = FakeAi()
         ..write = (_) => [
               for (var i = 0; i < 3; i++)

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' show max;
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
@@ -13,6 +14,7 @@ import '../io/ai.dart';
 import '../io/book_ai.dart';
 import '../io/book_file.dart';
 import '../logic/book_text.dart';
+import '../logic/work_progress.dart';
 
 /// How far a chapter has been worked through.
 class ChapterState {
@@ -68,10 +70,17 @@ typedef BookJob = ({String book, int chapter, BookStep step, int from, int to});
 /// PDF books on the phone and the work of turning their chapters into cards.
 /// Every finished part is saved at once, so the work goes on where it stopped.
 class Books extends ChangeNotifier {
-  Books({required this.store, required this.dir, this.open = PdfBook.open});
+  Books({required this.store, required this.dir, this.open = PdfBook.open, this.pace, this.rememberPace});
   final Store store;
   final Directory dir;
   final OpenBook open;
+
+  /// Seconds the AI needed for a page, as last measured.
+  double? pace;
+  final void Function(double)? rememberPace;
+
+  /// Of the running [job]: all chapters asked for, counted in pages.
+  WorkProgress? progress;
 
   /// Characters given to the AI at once.
   static const partSize = 42000;
@@ -126,9 +135,17 @@ class Books extends ChangeNotifier {
 
   /// Takes the file into the app, with [move] without a second copy, and finds its chapters. The same file is added once.
   Future<Result<Book>> add(File source, String title,
-          {required String Function(int from, int to) partName, required String frontName, void Function(int page, int of)? onPage, bool move = false}) =>
+          {required String Function(int from, int to) partName, required String frontName, void Function(double share)? onProgress, bool move = false}) =>
       guard(ErrorCode.bookFile, 'تعذّر فتح ملف PDF.', () async {
-        final id = (await sha1.bind(source.openRead()).first).toString().substring(0, 20);
+        final size = await source.length();
+        var seen = 0;
+        // Reading the bytes is the smaller part of the work.
+        final bytes = source.openRead().map((b) {
+          seen += b.length;
+          onProgress?.call(size == 0 ? 0 : .1 * seen / size);
+          return b;
+        });
+        final id = (await sha1.bind(bytes).first).toString().substring(0, 20);
         final known = list.where((b) => b.id == id).firstOrNull;
         if (known != null) return known;
         await dir.create(recursive: true);
@@ -139,7 +156,7 @@ class Books extends ChangeNotifier {
             final pages = <String>[];
             for (var i = 1; i <= doc.pageCount; i++) {
               pages.add(await doc.text(i));
-              if (i % 20 == 0) onPage?.call(i, doc.pageCount);
+              onProgress?.call(.1 + .9 * i / doc.pageCount);
             }
             if (pages.isEmpty) fail(ErrorCode.bookFile, 'تعذّر فتح ملف PDF.');
             final book = Book(
@@ -159,6 +176,66 @@ class Books extends ChangeNotifier {
           rethrow;
         }
       });
+
+  /// The text of every page, as far as the file or an earlier reading of its pictures holds it.
+  Future<Result<List<String>>> text(Book b, {void Function(double share)? onProgress}) =>
+      guard(ErrorCode.bookFile, 'تعذّر فتح ملف PDF.', () async {
+        final known = await _scanned(b.id);
+        final doc = await open(pdf(b.id));
+        try {
+          final pages = <String>[];
+          for (var i = 1; i <= doc.pageCount; i++) {
+            pages.add(flowing(known['$i'] is String ? known['$i']! as String : await doc.text(i)));
+            onProgress?.call(i / doc.pageCount);
+          }
+          return pages;
+        } finally {
+          await doc.close();
+        }
+      });
+
+  Future<Map<String, Object?>> _scanned(String id) async =>
+      await _scan(id).exists() ? jsonDecode(await _scan(id).readAsString()) as Map<String, Object?> : {};
+
+  /// Reads the pictures of [pages] with the AI and keeps their text. [stop] is asked between the steps.
+  Future<Result<void>> readPictures(Book b, List<int> pages,
+          {required BookAi ai, required bool Function() stop, void Function(double share)? onProgress}) =>
+      guard(ErrorCode.network, 'انقطع الاتصال. تأكد من الإنترنت ثم أكمل من حيث توقفت.', () async {
+        ai.team.patient = true;
+        final doc = await open(pdf(b.id));
+        try {
+          final known = await _scanned(b.id);
+          for (var a = 0; a < pages.length && !stop(); a += 6) {
+            final some = pages.skip(a).take(6).toList();
+            final (read, _) = await _transcribe(doc, some, ai);
+            for (final e in read.entries) {
+              known['${e.key}'] = e.value;
+            }
+            await _write(_scan(b.id), known);
+            onProgress?.call((a + some.length) / pages.length);
+          }
+        } finally {
+          await doc.close();
+        }
+      });
+
+  /// Text of the pages in [some], and those the AI could not work on.
+  Future<(Map<int, String>, List<int>)> _transcribe(BookFile doc, List<int> some, BookAi ai) async {
+    try {
+      return (await ai.transcribe({for (final i in some) i: await doc.jpeg(i)}), const <int>[]);
+    } on TooMuch catch (e) {
+      debugPrint('scan ${some.first}: ${e.reason}');
+    }
+    final read = <int, String>{}, failed = <int>[];
+    for (final i in some) {
+      try {
+        read.addAll(await ai.transcribe({i: await doc.jpeg(i)}));
+      } on TooMuch {
+        failed.add(i);
+      }
+    }
+    return (read, failed);
+  }
 
   static Future<File> _moved(File f, String to) async {
     try {
@@ -211,7 +288,13 @@ class Books extends ChangeNotifier {
   /// Works through [chapters] one after another. Calls while it runs are added to the queue of the same book.
   Future<void> make(Book b, List<int> chapters, {required BookAi ai, required String language}) async {
     if (job != null) {
-      if (job!.book == b.id) _queue.addAll(chapters.where((c) => c != job!.chapter && !_queue.contains(c)));
+      if (job!.book == b.id) {
+        final more = chapters.where((c) => c != job!.chapter && !_queue.contains(c)).toList();
+        _queue.addAll(more);
+        for (final c in more) {
+          progress?.add(_open(b, c).toDouble());
+        }
+      }
       notifyListeners();
       return;
     }
@@ -222,11 +305,16 @@ class Books extends ChangeNotifier {
       ..patient = true
       ..onWait = (on) {
         waitingForAi = on;
+        progress?.pause(on);
         notifyListeners();
       };
     _queue
       ..clear()
       ..addAll(chapters);
+    final p = progress = WorkProgress(secondsPerUnit: pace ?? 5);
+    for (final c in chapters) {
+      p.add(_open(b, c).toDouble());
+    }
     _report(b, _queue.first, BookStep.reading, 0, 0);
     BookFile? doc;
     final r = await guard(ErrorCode.network, 'انقطع الاتصال. تأكد من الإنترنت ثم أكمل من حيث توقفت.', () async {
@@ -240,6 +328,12 @@ class Books extends ChangeNotifier {
       }
     });
     await doc?.close();
+    // A few pages say little about the pace.
+    if (p.done >= 3) {
+      final seen = pace = p.pace;
+      rememberPace?.call(seen);
+    }
+    progress = null;
     _queue.clear();
     _team = null;
     waitingForAi = false;
@@ -252,6 +346,12 @@ class Books extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Pages of a chapter that are still to be worked on.
+  static int _open(Book b, int chapter) {
+    final c = b.chapters[chapter], s = b.state[chapter];
+    return s == null || s.done ? c.pages : c.to - s.next + 1;
+  }
+
   void _report(Book b, int chapter, BookStep step, int from, int to) {
     job = (book: b.id, chapter: chapter, step: step, from: from, to: to);
     notifyListeners();
@@ -259,6 +359,7 @@ class Books extends ChangeNotifier {
 
   Future<void> _chapter(Book b, BookFile doc, int n, BookAi ai, String language) async {
     final c = b.chapters[n];
+    final track = progress!, units = _open(b, n).toDouble(), start = track.done;
     var deck = (await decks(b.id))[n];
     var s = b.state[n];
     // Without its deck a chapter starts again from its first page.
@@ -267,7 +368,9 @@ class Books extends ChangeNotifier {
     final texts = {for (var i = s.next; i <= c.to; i++) i: await doc.text(i)};
     // Arabic text stored in the file has the right numbers but not always in the right place.
     final layer = {for (final e in texts.entries) if (isReadable(e.value) && isArabic(e.value)) e.key: e.value};
-    await _readScans(b, doc, n, texts, ai);
+    await _readScans(b, doc, n, texts, ai, track, units);
+    // What reading the pictures left of this chapter.
+    final perPage = max(0.0, units - (track.done - start)) / max(1, texts.length);
     var size = partSize;
     while (s.next <= c.to) {
       if (_stop) return;
@@ -282,17 +385,24 @@ class Books extends ChangeNotifier {
       }
       if (part.isNotEmpty) {
         try {
+          final share = perPage * (last - s.next + 1);
+          track.begin(share * .6);
           _report(b, n, BookStep.writing, s.next, last);
           final drafts = await ai.write(part, chapter: c.title, language: language);
           if (_stop) return;
           final sure = proven(drafts, part, layer: layer);
+          track
+            ..end()
+            ..begin(share * .4);
           _report(b, n, BookStep.checking, s.next, last);
           final kept = await ai.confirm(sure, part);
           if (_stop) return;
+          track.end();
           s.left += drafts.length - kept.length;
           deck = await _store(b, n, deck, kept);
         } on TooMuch catch (e) {
           debugPrint('book part ${s.next}-$last: ${e.reason}');
+          track.drop();
           if (part.length > 1) {
             size = chars ~/ 2;
             continue;
@@ -305,13 +415,13 @@ class Books extends ChangeNotifier {
       s.done = s.next > c.to;
       if (list.contains(b)) await _save(b);
     }
+    track.reached(start + units);
   }
 
   /// Arabic pages, and pages without readable text when they are a real part of the chapter,
   /// are read from their picture.
-  Future<void> _readScans(Book b, BookFile doc, int n, Map<int, String> texts, BookAi ai) async {
-    final f = _scan(b.id);
-    final known = await f.exists() ? jsonDecode(await f.readAsString()) as Map<String, Object?> : <String, Object?>{};
+  Future<void> _readScans(Book b, BookFile doc, int n, Map<int, String> texts, BookAi ai, WorkProgress track, double units) async {
+    final known = await _scanned(b.id);
     final empty = [for (final e in texts.entries) if (!isReadable(e.value)) e.key];
     final blank = [
       if (empty.length * 10 >= texts.length * 3) ...empty,
@@ -324,25 +434,16 @@ class Books extends ChangeNotifier {
     for (var a = 0; a < todo.length && !_stop; a += 6) {
       final some = todo.skip(a).take(6).toList();
       _report(b, n, BookStep.scanning, some.first, some.last);
-      Map<int, String> read;
-      try {
-        read = await ai.transcribe({for (final i in some) i: await doc.jpeg(i)});
-      } on TooMuch catch (e) {
-        debugPrint('scan ${some.first}: ${e.reason}');
-        read = {};
-        for (final i in some) {
-          try {
-            read.addAll(await ai.transcribe({i: await doc.jpeg(i)}));
-          } on TooMuch {
-            b.state[n]!.skipped.add(i);
-          }
-        }
-      }
+      // Half the work on a page that is a picture.
+      track.begin(units * .5 * some.length / texts.length);
+      final (read, failed) = await _transcribe(doc, some, ai);
+      track.end();
+      b.state[n]!.skipped.addAll(failed);
       for (final i in some) {
         texts[i] = read[i] ?? '';
         if (read.containsKey(i)) known['$i'] = read[i];
       }
-      await _write(f, known);
+      await _write(_scan(b.id), known);
     }
   }
 

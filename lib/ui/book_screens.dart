@@ -15,10 +15,12 @@ import '../l10n/tr.dart';
 import '../logic/book_text.dart';
 import 'common.dart';
 import 'ai_screen.dart';
+import 'book_text_screen.dart';
 import 'deck_screen.dart';
 import 'exam_screens.dart' show OralSetup;
 import 'library_tab.dart' show DeckTile;
 import 'markup.dart';
+import 'progress.dart';
 import 'reader_screen.dart';
 import 'source_view.dart';
 import 'study_screen.dart';
@@ -31,7 +33,7 @@ Future<void> addBook(BuildContext context) async {
       allowedExtensions: ['pdf'],
       // A large file, or one in a cloud folder, takes a while to arrive.
       onFileLoading: (s) {
-        if (s == FilePickerStatus.picking && close == null && context.mounted) close = _busy(context, () => tr('ينسخ الملف…'));
+        if (s == FilePickerStatus.picking && close == null && context.mounted) close = showBusy(context, tr('ينسخ الملف…'));
       });
   close?.call();
   if (f != null && context.mounted) await takeBook(context, f);
@@ -44,9 +46,16 @@ Future<void> takeBook(BuildContext context, PlatformFile f) async {
     if (!context.mounted) return;
     // Only an address inside another app, for example in a cloud folder.
     file = File(p.join(App.I.temp.path, 'book.pdf'));
-    final close = _busy(context, () => tr('ينسخ الملف…'));
+    final share = ValueNotifier<double?>(null);
+    final close = showBusy(context, tr('ينسخ الملف…'), share);
     try {
-      await f.xFile.openRead().cast<List<int>>().pipe(file.openWrite());
+      var seen = 0;
+      final size = await f.xFile.length().catchError((Object _) => 0);
+      await f.xFile.openRead().map<List<int>>((b) {
+        seen += b.length;
+        if (size > 0) share.value = (seen / size).clamp(0, 1).toDouble();
+        return b;
+      }).pipe(file.openWrite());
       close();
     } catch (e) {
       debugPrint('book: $e');
@@ -60,42 +69,13 @@ Future<void> takeBook(BuildContext context, PlatformFile f) async {
   if (context.mounted) await openBookFile(context, file, p.basenameWithoutExtension(f.name), own: own);
 }
 
-/// Shows that something is going on until the returned function is called.
-VoidCallback _busy(BuildContext context, String Function() text, [Listenable? changes]) {
-  final nav = Navigator.of(context, rootNavigator: true);
-  final route = DialogRoute<void>(
-    context: context,
-    barrierDismissible: false,
-    builder: (_) => PopScope(
-      canPop: false,
-      child: AlertDialog(
-        content: Row(children: [
-          const CircularProgressIndicator(),
-          const SizedBox(width: 18),
-          Expanded(child: ListenableBuilder(listenable: changes ?? const AlwaysStoppedAnimation(0), builder: (_, _) => Text(text()))),
-        ]),
-      ),
-    ),
-  );
-  nav.push(route);
-  return () {
-    if (route.isActive) nav.removeRoute(route);
-  };
-}
-
 /// [own] is true for a temporary file that is not needed afterwards.
 Future<void> openBookFile(BuildContext context, File file, String name, {bool own = false}) async {
-  final at = ValueNotifier<(int, int)?>(null);
-  final close = _busy(
-      context,
-      () => [
-            tr('يقرأ الكتاب ويبحث عن فصوله…'),
-            if (at.value case final x?) isolate('${x.$1} / ${x.$2}'),
-          ].join('\n'),
-      at);
+  final share = ValueNotifier<double?>(0);
+  final close = showBusy(context, tr('يقرأ الكتاب ويبحث عن فصوله…'), share);
   final r = await App.I.books.add(file, name.replaceAll('_', ' ').trim(),
       move: own,
-      partName: (a, b) => tr('صفحات {a}–{b}', {'a': a, 'b': b}), frontName: tr('الصفحات الأولى'), onPage: (i, n) => at.value = (i, n));
+      partName: (a, b) => tr('صفحات {a}–{b}', {'a': a, 'b': b}), frontName: tr('الصفحات الأولى'), onProgress: (v) => share.value = v);
   if (own && await file.exists()) await file.delete();
   close();
   if (!context.mounted) return;
@@ -177,8 +157,10 @@ class BookCard extends StatelessWidget {
         clipBehavior: Clip.antiAlias,
         child: ListTile(
           contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          leading: CircleAvatar(
-              backgroundColor: bookColor, foregroundColor: Colors.white, child: const Icon(Icons.menu_book_outlined)),
+          leading: App.I.books.job?.book == book.id && App.I.books.progress != null
+              ? EverySecond((_) => PercentRing(App.I.books.progress?.value ?? 0, size: 44, color: bookColor))
+              : CircleAvatar(
+                  backgroundColor: bookColor, foregroundColor: Colors.white, child: const Icon(Icons.menu_book_outlined)),
           title: Text(isolate(book.title), maxLines: 2, overflow: TextOverflow.ellipsis),
           subtitle: Text(App.I.books.job?.book == book.id
               ? tr('يجري التلخيص…')
@@ -246,6 +228,10 @@ class _BookScreenState extends State<BookScreen> {
         appBar: AppBar(
           title: Text(isolate(_book.title), style: Theme.of(context).textTheme.titleMedium, overflow: TextOverflow.ellipsis),
           actions: [
+            IconButton(
+                tooltip: tr('نص الكتاب للنسخ'),
+                icon: const Icon(Icons.copy_all_outlined),
+                onPressed: () => openBookText(context, _book)),
             IconButton(
                 tooltip: tr('صفحات الكتاب'),
                 icon: const Icon(Icons.picture_as_pdf_outlined),
@@ -350,24 +336,32 @@ class _BookScreenState extends State<BookScreen> {
         padding: const EdgeInsets.all(16),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           if (job != null && c != null) ...[
-            Text(isolate(c.title), style: t.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-            const SizedBox(height: 6),
-            Text(_books.waitingForAi ? tr('الخدمة مشغولة أو الاتصال مقطوع. يعيد المحاولة تلقائياً…') : switch (job.step) {
-              BookStep.reading => tr('يقرأ الصفحات…'),
-              BookStep.scanning => tr('يقرأ الصفحات المصوّرة {a}–{b}…', {'a': job.from, 'b': job.to}),
-              BookStep.writing => tr('يلخّص الصفحات {a}–{b}…', {'a': job.from, 'b': job.to}),
-              BookStep.checking => tr('يطابق كل معلومة مع الصفحات {a}–{b}…', {'a': job.from, 'b': job.to}),
-            }),
-            const SizedBox(height: 10),
-            LinearProgressIndicator(
-                value: job.from == 0 ? null : ((job.from - c.from) / c.pages).clamp(0.0, 1.0),
-                minHeight: 7,
-                borderRadius: BorderRadius.circular(4)),
+            Row(children: [
+              EverySecond((_) => PercentRing(_books.progress?.value ?? 0, color: bookColor)),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  EverySecond((_) => Text(
+                      _books.waitingForAi ? tr('ينتظر الخدمة…') : timeLeft(_books.progress?.left ?? Duration.zero),
+                      style: t.titleMedium?.copyWith(fontWeight: FontWeight.w700))),
+                  const SizedBox(height: 4),
+                  Text(isolate(c.title)),
+                  Text(
+                      _books.waitingForAi ? tr('الخدمة مشغولة أو الاتصال مقطوع. يعيد المحاولة تلقائياً…') : switch (job.step) {
+                        BookStep.reading => tr('يقرأ الصفحات…'),
+                        BookStep.scanning => tr('يقرأ الصفحات المصوّرة {a}–{b}…', {'a': job.from, 'b': job.to}),
+                        BookStep.writing => tr('يلخّص الصفحات {a}–{b}…', {'a': job.from, 'b': job.to}),
+                        BookStep.checking => tr('يطابق كل معلومة مع الصفحات {a}–{b}…', {'a': job.from, 'b': job.to}),
+                      },
+                      style: t.bodySmall),
+                ]),
+              ),
+            ]),
             const SizedBox(height: 8),
             Text(
                 [
                   if (_books.waiting > 0) tr('ينتظر بعده {n} فصل.', {'n': _books.waiting}),
-                  tr('يستمر العمل حتى لو أطفأت الشاشة. ما انتهى محفوظ.'),
+                  tr('يستمر العمل حتى لو أطفأت الشاشة. كل فصل ينتهي يصبح جاهزاً للقراءة والاختبار.'),
                 ].join(' '),
                 style: t.bodySmall),
             TextButton.icon(onPressed: _books.stop, icon: const Icon(Icons.stop_circle_outlined), label: Text(tr('إيقاف'))),

@@ -315,3 +315,33 @@ List<Chapter> chaptersOf(List<Outline> outline, List<String> pages,
   }
   return joined;
 }
+
+/// Page text with the lines of a paragraph joined, so that it can be used elsewhere. Lines are joined only when the
+/// sentence plainly goes on; headings, lists and tables keep their lines.
+String flowing(String page) {
+  final lines = page.split('\n').map((l) => l.trim()).toList();
+  final longest = lines.fold(0, (n, l) => l.length > n ? l.length : n);
+  final out = StringBuffer();
+  for (final (i, line) in lines.indexed) {
+    out.write(line);
+    if (i == lines.length - 1) break;
+    final next = lines[i + 1];
+    // A capital letter may open a heading, so then the line must be nearly full.
+    final needed = RegExp(r'^\p{Lu}', unicode: true).hasMatch(next) ? 75 : 60;
+    final full = line.length * 100 >= longest * needed && !RegExp(r'[.!?؟:;؛]$').hasMatch(line);
+    if (RegExp(r'\p{Ll}-$', unicode: true).hasMatch(line) && RegExp(r'^\p{Ll}', unicode: true).hasMatch(next)) {
+      // "Zwischen-" + "raum", but "Vor-" + "und Nachteile" keeps its hyphen.
+      if (RegExp(r'^(?:und|oder|bzw|and|or)\b').hasMatch(next)) {
+        out.write(' ');
+      } else {
+        final s = '$out';
+        out
+          ..clear()
+          ..write(s.substring(0, s.length - 1));
+      }
+    } else {
+      out.write(full && RegExp('^[\\p{Ll}\\p{Lu}\u0620-\u064A(]', unicode: true).hasMatch(next) ? ' ' : '\n');
+    }
+  }
+  return '$out';
+}

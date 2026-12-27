@@ -22,6 +22,9 @@ class Native {
   static Future<void> book(bool on, {required String title, required String stop}) =>
       _call('book', {'on': on, 'title': title, 'stop': stop});
 
+  /// Shows [percent] and [text] in the notification of the running book work.
+  static Future<void> bookProgress(int percent, String text) => _call('bookProgress', {'percent': percent, 'text': text});
+
   static Future<void> keepScreenOn(bool on) => _call('keepScreenOn', on);
 
   static Future<void> updateWidget({required String count, required String label}) =>

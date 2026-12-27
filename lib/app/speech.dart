@@ -12,6 +12,7 @@ import 'package:speech_to_text/speech_to_text.dart';
 
 import '../io/natural_voice.dart';
 import '../io/voice_pack.dart';
+import '../logic/reading_plan.dart';
 import '../logic/spoken.dart';
 import '../ui/markup.dart';
 
@@ -20,13 +21,22 @@ typedef VoiceMaker = Future<String> Function(SpokenPart part, int voice);
 
 /// Reads aloud, with the natural voice when it is installed and otherwise with the phone's, and listens.
 class Speech {
-  Speech({required this.pack, required this.cache, required this.naturalVoice});
+  Speech({required this.pack, required this.cache, required this.naturalVoice, this.load, this.lastUsed, this.remember});
 
   final VoicePack pack;
   final Directory cache;
 
   /// The voice the user chose, or null for the voice of the phone.
   final int? Function() naturalVoice;
+
+  /// Seconds this phone needs to make one second of natural speech, as last measured.
+  double? load;
+
+  /// When something was last read aloud. Only then is speech made before anybody asks for it.
+  DateTime? lastUsed;
+
+  /// Keeps [load] and [lastUsed] for the next start of the app.
+  final void Function(Speech)? remember;
 
   late final _tts = FlutterTts();
   late final _stt = SpeechToText();
@@ -42,8 +52,14 @@ class Speech {
 
   late VoiceMaker make = _make;
 
-  /// How long one sentence may take.
+  /// How long the first sentence may take.
   Duration patience = const Duration(seconds: 25);
+
+  /// How long the reading may pause for a sentence that is not ready before the phone reads on.
+  Duration gap = const Duration(milliseconds: 2500);
+
+  /// How long to collect sentences before the first one. When that is not enough, the phone reads this text.
+  Duration longestStart = const Duration(seconds: 6);
 
   /// Plays a file to its end or until [stop].
   late Future<void> Function(String path, double speed) play = _play;
@@ -56,17 +72,25 @@ class Speech {
   /// True while a text is being read.
   final reading = ValueNotifier(false);
 
+  /// True while the reading waits for the voice.
+  final waiting = ValueNotifier(false);
+
   /// Reads [text] and returns true when it was read to its end, false when [stop] or another text cut it short.
-  Future<bool> speak(String text, {String lang = '', double rate = 0.5, int? voice}) async {
+  /// The sound of [next], the text that will follow, is made meanwhile.
+  Future<bool> speak(String text, {String lang = '', double rate = 0.5, int? voice, String next = ''}) async {
     final run = ++_run;
+    _preparing?.cancel();
     reading.value = true;
+    lastUsed = DateTime.now();
+    remember?.call(this);
     try {
       await _silence();
       if (run != _run) return false;
       if (_natural || voice != null) {
         final parts = spokenParts(text, lang: lang);
         if (parts.every((x) => VoicePack.languages.contains(x.lang))) {
-          final done = await _speakNaturally(parts, voice ?? naturalVoice()!, rate, run);
+          final done = await _speakNaturally(parts, voice ?? naturalVoice()!, rate, run,
+              next: spokenParts(next, lang: lang), sample: voice != null);
           if (run != _run) return false;
           if (done) return true;
         }
@@ -74,21 +98,25 @@ class Speech {
       await phone(text, lang, rate);
       return run == _run;
     } finally {
-      if (run == _run) reading.value = false;
+      if (run == _run) {
+        reading.value = false;
+        waiting.value = false;
+      }
     }
   }
 
   /// How many sentences are made ahead of the one being read.
-  static const _ahead = 3;
+  static const _ahead = 12;
 
-  /// False when the natural voice failed before the first word, so that the phone can read instead.
-  /// Later a sentence that fails is read by the phone and the reading goes on.
-  Future<bool> _speakNaturally(List<SpokenPart> parts, int voice, double rate, int run) async {
-    // The memory of the voice must not be released in the middle of this text.
-    _rest?.cancel();
+  /// Reads [parts] without gaps: it starts when enough is ready, and a phone that cannot keep up reads with its own voice.
+  /// False when nothing was read, so that the phone can read it all. A [sample] is always read with the natural voice.
+  Future<bool> _speakNaturally(List<SpokenPart> parts, int voice, double rate, int run,
+      {List<SpokenPart> next = const [], bool sample = false}) async {
     final made = [for (final _ in parts) Completer<String>()..future.ignore()];
+    final ready = List.filled(parts.length, false);
     var at = 0;
-    var moved = Completer<void>();
+    var moved = Completer<void>(), news = Completer<void>();
+    void tell(Completer<void> c) => c.isCompleted ? null : c.complete();
     Future<void> makeAll() async {
       for (final (i, part) in parts.indexed) {
         while (run == _run && i > at + _ahead) {
@@ -96,27 +124,65 @@ class Speech {
         }
         if (run != _run) return;
         try {
-          made[i].complete(await make(part, voice).catchError((Object _) => make(part, voice)));
+          made[i].complete(await _produce(part, voice).catchError((Object _) => _produce(part, voice)));
         } catch (e) {
           made[i].completeError(e);
         }
+        ready[i] = true;
+        tell(news);
+      }
+      for (final part in next.take(_ahead)) {
+        if (run != _run) return;
+        await _produce(part, voice).catchError((Object _) => '');
       }
     }
 
+    double lack() => headStart(parts, (i) => ready[i] || _file(parts[i], voice).existsSync(), load: load ?? .5, speed: .5 + rate);
     unawaited(makeAll());
+    waiting.value = true;
     try {
+      final watch = Stopwatch()..start();
+      while (parts.isNotEmpty && (!ready[0] || lack() > .3)) {
+        // The voice itself needs a moment to start, so the clock allows more than the sentences alone need.
+        final left = (sample || load == null ? patience : longestStart * 2) - watch.elapsed;
+        final tooSlow = !sample && load != null && lack() * 1000 > longestStart.inMilliseconds;
+        if (tooSlow || left <= Duration.zero) {
+          if (ready[0] && !tooSlow) break;
+          // Better the voice of the phone from the start than gaps. The sound is still made and kept for the next time.
+          at = parts.length;
+          tell(moved);
+          return false;
+        }
+        const tick = Duration(milliseconds: 300);
+        await Future.any([news.future, Future<void>.delayed(left < tick ? left : tick)]);
+        if (run != _run) return true;
+        if (news.isCompleted) news = Completer<void>();
+      }
       for (final (i, part) in parts.indexed) {
         at = i;
-        moved.complete();
+        tell(moved);
         moved = Completer<void>();
         try {
-          // A phone that is too slow for the voice reads with its own; the sentence is still made and kept.
-          final file = await made[i].future.timeout(patience);
+          if (!ready[i]) waiting.value = true;
+          final file = await made[i].future.timeout(sample ? patience : gap);
           if (run != _run) return true;
+          waiting.value = false;
           await _playSurely(file, .5 + rate);
+        } on TimeoutException {
+          if (run != _run) return true;
+          waiting.value = false;
+          at = parts.length;
+          tell(moved);
+          // One change of voice is better than a gap before every sentence.
+          for (final rest in parts.skip(i)) {
+            await phone(rest.text, rest.lang, rate).catchError((Object e) => debugPrint('voice: $e'));
+            if (run != _run) return true;
+          }
+          return true;
         } catch (e) {
           debugPrint('voice: $e');
           if (run != _run) return true;
+          waiting.value = false;
           if (i == 0) return false;
           await phone(part.text, part.lang, rate).catchError((Object e) => debugPrint('voice: $e'));
         }
@@ -124,12 +190,43 @@ class Speech {
       }
       return true;
     } finally {
-      moved.complete();
-      // The voice holds a lot of memory; it is let go when nobody listens.
-      if (run == _run) {
-        _rest?.cancel();
-        _rest = Timer(const Duration(minutes: 3), releaseVoice);
+      if (run == _run) waiting.value = false;
+      tell(moved);
+    }
+  }
+
+  Timer? _preparing;
+
+  /// Makes the sound of a text on the screen before anybody asks for it, when reading aloud was used in the last days.
+  void prepare(String text, {String lang = ''}) {
+    _preparing?.cancel();
+    final voice = naturalVoice(), used = lastUsed;
+    if (voice == null || !_natural || used == null || DateTime.now().difference(used) > const Duration(days: 7)) return;
+    // Cards that are only passed by cost nothing.
+    late final Timer mine;
+    mine = _preparing = Timer(const Duration(milliseconds: 700), () async {
+      final parts = spokenParts(text, lang: lang);
+      if (!parts.every((x) => VoicePack.languages.contains(x.lang))) return;
+      // A quick phone needs only a start.
+      for (final part in parts.take((load ?? 1) < .5 ? 2 : _ahead)) {
+        if (_preparing != mine || reading.value) return;
+        try {
+          await _produce(part, voice);
+        } catch (e) {
+          return debugPrint('voice: $e');
+        }
       }
+    });
+  }
+
+  /// Makes one part. The voice holds a lot of memory; it is let go when nothing was asked of it for three minutes.
+  Future<String> _produce(SpokenPart part, int voice) async {
+    _rest?.cancel();
+    try {
+      return await make(part, voice);
+    } finally {
+      _rest?.cancel();
+      _rest = Timer(const Duration(minutes: 3), releaseVoice);
     }
   }
 
@@ -166,12 +263,14 @@ class Speech {
       if (await f.exists() && await f.length() == data.lengthInBytes) continue;
       await f.writeAsBytes(data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes), flush: true);
     }
-    return NaturalVoice.start(pack.dir.path, files);
+    return NaturalVoice.start(pack.dir.path, files, load: load);
   }
 
+  File _file(SpokenPart part, int voice) => File(p.join(cache.path,
+      '${sha1.convert(utf8.encode('2|$voice|${part.lang}|${part.pause.inMilliseconds}|${part.text}'))}.wav'));
+
   Future<String> _make(SpokenPart part, int voice) async {
-    final key = '${sha1.convert(utf8.encode('2|$voice|${part.lang}|${part.pause.inMilliseconds}|${part.text}'))}';
-    final out = File(p.join(cache.path, '$key.wav'));
+    final out = _file(part, voice), key = out.path;
     if (await out.exists()) {
       unawaited(out.setLastModified(DateTime.now()).catchError((Object _) {}));
       return out.path;
@@ -181,9 +280,12 @@ class Speech {
       _voice = await (_starting ??= _start().whenComplete(() => _starting = null));
     }
     // A sentence asked for again while it is being made is not made twice.
-    return _making[key] ??= _voice!
-        .speak(part.text, part.lang, voice: voice, pause: part.pause, out: out.path)
-        .whenComplete(() => _making.remove(key));
+    final maker = _voice!;
+    return _making[key] ??= maker.speak(part.text, part.lang, voice: voice, pause: part.pause, out: out.path).whenComplete(() {
+      _making.remove(key);
+      load = maker.load;
+      remember?.call(this);
+    });
   }
 
   Future<void> _play(String path, double speed) async {
@@ -239,7 +341,10 @@ class Speech {
 
   Future<void> stop() {
     _run++;
+    _preparing?.cancel();
+    _preparing = null;
     reading.value = false;
+    waiting.value = false;
     return _silence();
   }
 

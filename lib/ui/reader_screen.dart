@@ -47,6 +47,16 @@ class _ReaderScreenState extends State<ReaderScreen> {
   var _busy = false;
 
   @override
+  void initState() {
+    super.initState();
+    _prepare();
+  }
+
+  String _text(int i) => i < _pages.length ? sideText(_pages[i], answer: false, backFirst: false) : '';
+
+  void _prepare() => App.I.speech.prepare(_text(_index), lang: widget.deck.backLang);
+
+  @override
   void dispose() {
     App.I.speech.stop();
     App.I.store.sessionEnded();
@@ -86,13 +96,15 @@ class _ReaderScreenState extends State<ReaderScreen> {
     unawaited(App.I.speech.stop());
     _watch.reset();
     setState(() => _index = i);
+    _prepare();
   }
 
   /// Reads this page and the following ones until the last, or until the user stops, turns the page or rates it.
   Future<void> _readOn() async {
     while (mounted && _index < _pages.length) {
-      final i = _index, text = sideText(_pages[i], answer: false, backFirst: false), watch = Stopwatch()..start();
-      final done = await App.I.speech.speak(text, lang: widget.deck.backLang, rate: App.I.settings.speechRate);
+      final i = _index, text = _text(i), watch = Stopwatch()..start();
+      final done = await App.I.speech.speak(text,
+          lang: widget.deck.backLang, rate: App.I.settings.speechRate, next: _text(i + 1));
       if (!done || !mounted || _index != i || _busy || i + 1 >= _pages.length) return;
       // The phone has no voice for this language: do not run through the pages in silence.
       if (text.length > 20 && watch.elapsedMilliseconds < 150) return;

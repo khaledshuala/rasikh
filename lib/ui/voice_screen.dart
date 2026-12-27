@@ -48,17 +48,25 @@ class ReadAloudButton extends StatelessWidget {
   final Future<void> Function() read;
 
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder(
-        valueListenable: App.I.speech.reading,
-        builder: (context, on, _) => IconButton(
-          tooltip: tr(on ? 'إيقاف القراءة' : 'قراءة بصوت'),
-          icon: Icon(on ? Icons.stop_circle_outlined : Icons.volume_up_outlined),
-          onPressed: () async {
-            if (on) return App.I.speech.stop();
-            if (await offerVoice(context) || !context.mounted) return;
-            await read();
-          },
-        ),
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: Listenable.merge([App.I.speech.reading, App.I.speech.waiting]),
+        builder: (context, _) {
+          final on = App.I.speech.reading.value;
+          return IconButton(
+            tooltip: tr(on ? 'إيقاف القراءة' : 'قراءة بصوت'),
+            icon: on && App.I.speech.waiting.value
+                ? const Stack(alignment: Alignment.center, children: [
+                    SizedBox.square(dimension: 24, child: CircularProgressIndicator(strokeWidth: 2)),
+                    Icon(Icons.stop, size: 14),
+                  ])
+                : Icon(on ? Icons.stop_circle_outlined : Icons.volume_up_outlined),
+            onPressed: () async {
+              if (on) return App.I.speech.stop();
+              if (await offerVoice(context) || !context.mounted) return;
+              await read();
+            },
+          );
+        },
       );
 }
 
@@ -169,6 +177,10 @@ class _VoiceScreenState extends State<VoiceScreen> {
                       RadioListTile(contentPadding: EdgeInsets.zero, value: -1, title: Text(tr('صوت الهاتف'))),
                     ]),
                   ),
+                if (App.I.speech.load case final load? when installed) ...[
+                  const SizedBox(height: 16),
+                  Text(tr('سرعة تجهيز الصوت على هاتفك: {x} ثانية لكل ثانية كلام.', {'x': load.toStringAsFixed(2)}), style: t.bodySmall),
+                ],
                 const SizedBox(height: 16),
                 Text(tr('الأصوات: Supertonic 3 (رخصة MIT). التشكيل: text2tashkeel (رخصة Apache 2.0).'), style: t.bodySmall),
               ]),

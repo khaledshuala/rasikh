@@ -9,8 +9,10 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rasikh/app/speech.dart';
 import 'package:rasikh/core/result.dart';
+import 'package:rasikh/io/fast_cores.dart';
 import 'package:rasikh/io/natural_voice.dart';
 import 'package:rasikh/io/voice_pack.dart';
+import 'package:rasikh/logic/reading_plan.dart';
 import 'package:rasikh/logic/spoken.dart';
 import 'package:rasikh/logic/tashkeel.dart';
 
@@ -159,6 +161,24 @@ void main() {
     });
   });
 
+  test('fast cores are all but the slowest kind', () {
+    expect(fastCores([2000, 2000, 2400, 2400].map((k) => k * 1000).toList()), [2, 3]);
+    expect(fastCores([1800, 1800, 2400, 2800].map((k) => k * 1000).toList()), [2, 3]);
+    expect(fastCores([3530, 3530, 4320].map((k) => k * 1000).toList()), isEmpty);
+    expect(fastCores([2000, 2000].map((k) => k * 1000).toList()), isEmpty);
+    expect(fastCores([]), isEmpty);
+    expect(FastCores.find().run(() => 7), 7);
+  });
+
+  test('the wait before reading covers every later sentence', () {
+    final parts = [for (var i = 0; i < 4; i++) SpokenPart('x' * 40, 'de', Duration.zero)]; // 3 seconds each
+    double wait(double load, [int made = 0]) => headStart(parts, (i) => i < made, load: load, speed: 1);
+    expect(wait(.5), closeTo(3 * .5 * 1.15, .01));
+    expect(wait(2), closeTo(12 * 2.3 - 9, .01));
+    expect(wait(2, 4), 0);
+    expect(wait(.5, 1), 0);
+  });
+
   group('voice reading', () {
     late Speech speech;
     late List<String> log;
@@ -189,9 +209,80 @@ void main() {
       List<String> only(String what) => [for (final l in log) if (l.startsWith(what)) l.substring(what.length + 1)];
       expect(only('make'), all);
       expect(only('play'), all);
-      // At most three sentences are made ahead of the one being read.
-      expect(log.take(log.indexOf('play ${all[0]}')).length, lessThanOrEqualTo(4));
-      expect(log.take(log.indexOf('play ${all[1]}')).where((l) => l.startsWith('make')).length, lessThanOrEqualTo(5));
+    });
+
+    /// A phone that needs [ms] for every sentence of about 1.3 seconds, played a hundred times faster than real.
+    void phoneThatNeeds(int ms, {double? load}) => speech
+      ..load = load
+      ..make = ((part, voice) async {
+        await Future<void>.delayed(Duration(milliseconds: ms));
+        log.add('make ${part.text}');
+        return part.text;
+      })
+      ..play = ((path, speed) async {
+        log.add('play $path');
+        await Future<void>.delayed(const Duration(milliseconds: 40));
+      })
+      ..phone = ((text, lang, rate) async => log.add('phone $text'));
+
+    test('makes at most twelve sentences ahead', () async {
+      final all = [for (var i = 1; i <= 30; i++) 'Satz $i ist gut.'];
+      await speech.speak(all.join(' '), lang: 'de-DE');
+      expect(log.take(log.indexWhere((l) => l.startsWith('play'))).length, lessThanOrEqualTo(13));
+    });
+
+    test('a phone known to be too slow reads with its own voice from the start, and the sound is kept', () async {
+      phoneThatNeeds(5, load: 9);
+      final text = [for (var i = 1; i <= 6; i++) 'Das ist der Satz Nummer $i.'].join(' ');
+      expect(await speech.speak(text, lang: 'de'), isTrue);
+      expect(log.where((l) => !l.startsWith('make')), ['phone $text']);
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+      expect(log.where((l) => l.startsWith('make')).length, 6);
+    });
+
+    test('collects sentences first when the phone is a little too slow', () async {
+      phoneThatNeeds(30, load: 1.2);
+      await speech.speak('Das ist der erste Satz. Das ist der zweite Satz. Das ist der dritte Satz.', lang: 'de');
+      expect(log.first, startsWith('make'));
+      expect(log.where((l) => l.startsWith('phone')), isEmpty);
+      expect(log.where((l) => l.startsWith('play')).length, 3);
+    });
+
+    test('a sentence that is late is read by the phone after a short pause, and so is the rest', () async {
+      speech
+        ..gap = const Duration(milliseconds: 30)
+        ..make = ((part, voice) => part.text.startsWith('Zwei') ? Completer<String>().future : Future.value(part.text))
+        ..phone = (text, lang, rate) async => log.add('phone $text');
+      final waits = <bool>[];
+      speech.waiting.addListener(() => waits.add(speech.waiting.value));
+      speech.longestStart = const Duration(milliseconds: 300);
+      speech.load = .1;
+      expect(await speech.speak('Eins ist gut. Zwei ist besser. Drei ist genug.', lang: 'de'), isTrue);
+      expect(log, ['play Eins ist gut.', 'phone Zwei ist besser.', 'phone Drei ist genug.']);
+      expect(waits.first, isTrue);
+      expect(speech.waiting.value, isFalse);
+    });
+
+    test('makes the sound of the text on the screen before it is asked for, only for people who listen', () async {
+      speech.prepare('Eins ist gut. Zwei ist besser.', lang: 'de');
+      await Future<void>.delayed(const Duration(milliseconds: 800));
+      expect(log, isEmpty);
+      speech.lastUsed = DateTime.now();
+      speech
+        ..prepare('Nur kurz gesehen.', lang: 'de')
+        ..prepare('Eins ist gut. Zwei ist besser.', lang: 'de');
+      await Future<void>.delayed(const Duration(milliseconds: 800));
+      expect(log, ['make Eins ist gut.', 'make Zwei ist besser.']);
+      speech.prepare('Drei.', lang: 'de');
+      await speech.stop();
+      await Future<void>.delayed(const Duration(milliseconds: 800));
+      expect(log.length, 2);
+    });
+
+    test('makes the next page while this one is read', () async {
+      await speech.speak('Eins ist gut.', lang: 'de', next: 'Zwei ist besser.');
+      expect(log, contains('make Zwei ist besser.'));
+      expect(log, isNot(contains('play Zwei ist besser.')));
     });
 
     test('a sentence that fails is tried again, then read by the phone, and the reading goes on', () async {

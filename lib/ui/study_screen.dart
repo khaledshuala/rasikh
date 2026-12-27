@@ -79,22 +79,37 @@ class _StudyScreenState extends State<StudyScreen> {
     _watch
       ..reset()
       ..start();
-    if (App.I.settings.autoSpeak && _card != null && _card!.type != CardType.reading) _speak(false);
+    if (App.I.settings.autoSpeak && _card != null && _card!.type != CardType.reading) {
+      _speak(false);
+    } else if (_card != null) {
+      final (text, lang) = _spoken(false);
+      App.I.speech.prepare(text, lang: lang);
+    }
   }
 
   bool get _backFirst => asksBackFirst(_card!, _decks[_card!.deckId]?.direction ?? StudyDirection.frontFirst);
 
   Future<void> _speak(bool answer) async {
+    final (text, lang) = _spoken(answer);
+    await App.I.speech.speak(text, lang: lang, rate: App.I.settings.speechRate);
+  }
+
+  /// The text of one side and its language.
+  (String, String) _spoken(bool answer) {
     final c = _card!, d = _decks[c.deckId];
     final front = c.type != CardType.basic || answer == _backFirst;
-    await App.I.speech.speak(sideText(c, answer: answer, backFirst: _backFirst),
-        lang: (front ? d?.frontLang : d?.backLang) ?? '', rate: App.I.settings.speechRate);
+    return (sideText(c, answer: answer, backFirst: _backFirst), (front ? d?.frontLang : d?.backLang) ?? '');
   }
 
   void _reveal() {
     if (_revealed) return;
     setState(() => _revealed = true);
-    if (App.I.settings.autoSpeak) _speak(true);
+    if (App.I.settings.autoSpeak) {
+      _speak(true);
+    } else {
+      final (text, lang) = _spoken(true);
+      App.I.speech.prepare(text, lang: lang);
+    }
   }
 
   Future<void> _rate(int confidence) async {

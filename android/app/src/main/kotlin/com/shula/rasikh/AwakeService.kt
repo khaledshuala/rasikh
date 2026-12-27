@@ -18,6 +18,7 @@ import androidx.core.content.ContextCompat
 /** Keeps the app awake while it works, also with the screen off, and offers "stop" in a notification. */
 abstract class AwakeService(private val channel: String, private val id: Int, private val type: Int) : Service() {
     private var wake: PowerManager.WakeLock? = null
+    private var note: NotificationCompat.Builder? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -35,15 +36,17 @@ abstract class AwakeService(private val channel: String, private val id: Int, pr
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java).setAction(Intent.ACTION_MAIN), PendingIntent.FLAG_IMMUTABLE)
         val stop = PendingIntent.getService(this, 1, Intent(this, javaClass).setAction(STOP), PendingIntent.FLAG_IMMUTABLE)
-        val note = NotificationCompat.Builder(this, channel)
+        val builder = NotificationCompat.Builder(this, channel)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
             .setContentIntent(open)
             .setOngoing(true)
             .addAction(0, intent?.getStringExtra("stop") ?: "", stop)
-            .build()
+            .setOnlyAlertOnce(true)
+        note = builder
+        running[javaClass] = this
         try {
-            ServiceCompat.startForeground(this, id, note, type)
+            ServiceCompat.startForeground(this, id, builder.build(), type)
             if (wake == null) {
                 wake = getSystemService(PowerManager::class.java)
                     .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "rasikh:$channel").apply { acquire(6 * 60 * 60 * 1000L) }
@@ -58,7 +61,15 @@ abstract class AwakeService(private val channel: String, private val id: Int, pr
     /** Android 15 allows a few hours a day; the app must leave by itself then. */
     override fun onTimeout(startId: Int, fgsType: Int) = stopSelf()
 
+    private fun show(percent: Int, text: String) {
+        val b = note ?: return
+        b.setProgress(100, percent, false).setContentText(text)
+        getSystemService(NotificationManager::class.java).notify(id, b.build())
+    }
+
     override fun onDestroy() {
+        running.remove(javaClass)
+        note = null
         wake?.let { if (it.isHeld) it.release() }
         wake = null
         super.onDestroy()
@@ -69,6 +80,12 @@ abstract class AwakeService(private val channel: String, private val id: Int, pr
 
         /** What "stop" in the notification of a service does. */
         val onStop = mutableMapOf<Class<out AwakeService>, () -> Unit>()
+
+        private val running = mutableMapOf<Class<out AwakeService>, AwakeService>()
+
+        fun progress(service: Class<out AwakeService>, percent: Int, text: String) {
+            running[service]?.show(percent, text)
+        }
 
         fun start(c: Context, service: Class<out AwakeService>, title: String, stop: String) {
             try {

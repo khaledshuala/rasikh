@@ -66,6 +66,18 @@ class Settings extends ChangeNotifier {
   bool get voiceOffered => _p.getBool('voiceOffered') ?? false;
   set voiceOffered(bool v) => _set('voiceOffered', v);
 
+  /// What the reader learnt about this phone; no screen depends on it.
+  double? get voiceLoad => _p.getDouble('voiceLoad');
+  DateTime? get readAloudAt => DateTime.tryParse(_p.getString('readAloudAt') ?? '');
+  void keepReading(double? load, DateTime? at) {
+    if (load != null && ((voiceLoad ?? 0) - load).abs() > load * .1) _p.setDouble('voiceLoad', load);
+    if (at != null && at.difference(readAloudAt ?? DateTime(2000)).inHours > 0) _p.setString('readAloudAt', at.toIso8601String());
+  }
+
+  /// Seconds the AI needs for a page of a book.
+  double? get bookPace => _p.getDouble('bookPace');
+  void keepBookPace(double v) => _p.setDouble('bookPace', v);
+
   double get speechRate => _p.getDouble('speechRate') ?? 0.5;
   set speechRate(double v) => _set('speechRate', v);
 

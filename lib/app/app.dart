@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -12,6 +13,7 @@ import '../io/ai.dart';
 import '../io/package.dart';
 import '../io/voice_pack.dart';
 import '../l10n/tr.dart';
+import '../ui/progress.dart' show percent, timeLeft;
 import '../logic/scheduler.dart';
 import 'books.dart';
 import 'content.dart';
@@ -35,9 +37,11 @@ class App {
   late final voicePack = VoicePack(Directory(p.join(docs.path, 'voice', 'supertonic-3')));
   late final voiceDownload = VoiceDownload(voicePack);
   late final speech = Speech(
-      pack: voicePack, cache: Directory(p.join(temp.path, 'speech')), naturalVoice: () => settings.voice < 0 ? null : settings.voice);
+      pack: voicePack, cache: Directory(p.join(temp.path, 'speech')), naturalVoice: () => settings.voice < 0 ? null : settings.voice,
+      load: settings.voiceLoad, lastUsed: settings.readAloudAt, remember: (s) => settings.keepReading(s.load, s.lastUsed));
   final reminders = Reminders();
-  late final books = Books(store: store, dir: Directory(p.join(docs.path, 'books')));
+  late final books = Books(
+      store: store, dir: Directory(p.join(docs.path, 'books')), pace: settings.bookPace, rememberPace: settings.keepBookPace);
 
   /// Opens the connection to an AI service; tests put their own here.
   AiClient Function(AiAccount) aiClient = AiClient.of;
@@ -55,11 +59,18 @@ class App {
     speech.reading.addListener(() =>
         Native.reading(speech.reading.value, title: tr('راسخ يقرأ لك'), stop: tr('إيقاف القراءة')));
     var busy = false;
+    Timer? clock;
     I.books.addListener(() {
       final on = I.books.job != null;
       if (on == busy) return;
       busy = on;
       Native.book(on, title: tr('راسخ يلخّص كتابك'), stop: tr('إيقاف التلخيص'));
+      clock?.cancel();
+      if (!on) return;
+      clock = Timer.periodic(const Duration(seconds: 5), (_) {
+        final p = I.books.progress;
+        if (p != null) Native.bookProgress((p.value * 100).floor(), '${percent(p.value)} · ${timeLeft(p.left)}');
+      });
     });
     await I.loadExam();
     await I.books.load();

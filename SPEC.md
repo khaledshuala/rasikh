@@ -72,8 +72,25 @@ Every user connects an account of their own; the app contains no key and has no 
   that language. Arabic nouns agree with their number. The text on the card never changes.
 - Arabic vowels are added by a model on the phone and a list of medical words; vowels written by the user win; the short ending
   is dropped before a pause.
-- One sentence plays while the next one is made. The voice leaves memory after three minutes without reading.
+- Up to twelve sentences are made ahead of the one being read. Reading starts when, at the measured speed of the phone, no later
+  sentence would be missing. A phone that would need more than 6 seconds of head start reads that text with its own voice, and
+  so does the rest of a text when a sentence is more than 2.5 seconds late. The sound is still made and kept.
+- When something was read aloud in the last 7 days, the sound of the text on the screen is made after 0.7 seconds, before it is
+  asked for, and in the reader that of the next page.
+- 5 passes for each sentence, 4 on slow phones. Speech recognition understood both as well as 8; 3 was worse in Arabic.
+- The voice leaves memory after three minutes in which nothing was made.
 - Without the voices, for other languages, or if the voice fails before the first word: the voice of the phone.
+
+## Text of a book
+- The whole text of a PDF can be copied, shared or saved as a text file, or copied page by page. Lines of a paragraph are joined.
+- More than 200,000 characters do not fit the Android clipboard and are shared as a file.
+- Pages without text are read by the AI when the user asks for it; what it read is kept and used for the cards too.
+
+## Progress
+- Adding a book: share of bytes and pages read, and the time left.
+- AI work: a circle for all chapters asked for, counted in pages, with the time left; also in the notification. The first guess
+  is the pace of the last book, then the pace of this one counts more and more. Waiting for a connection is not counted.
+  The share never goes back and reaches 100% only at the end.
 
 ## Data (SQLite, foreign keys on)
 subjects(id,name,color,position) -> decks(id,subject_id,name,languages,direction,new_per_day,exam_at,position)
@@ -101,7 +118,7 @@ Accounts, cloud sync, public deck marketplace, iOS/desktop builds, LaTeX, video 
 7. Wrong or invented book content: the four checks above; planted errors are part of the tests.
 8. Voice download breaks, is damaged or finds no space: it continues, is checked before use and unpacked aside; without the
    complete files the voice of the phone reads.
-9. Phone too slow for the voice: the voice of the phone reads when the first sentence takes over 25 seconds; fewer passes after two slow sentences; sentences are kept as sound files for the next time.
+9. Phone too slow for the voice: see "Reading voice"; the work stays on the fast cores; sentences are kept as sound files for the next time.
 10. The voice repeats or swallows syllables in long or slow sentences: parts longer than 75 characters are cut at commas and
     colons, every part is made at a fixed pace (1.3 in Arabic, 1.1 otherwise; measured with speech recognition), and the reading speed is set in the player, not in the voice.
 11. The screen goes off or the phone is locked while reading: a media service with a notification ("stop") keeps the app awake,
@@ -113,3 +130,6 @@ Accounts, cloud sync, public deck marketplace, iOS/desktop builds, LaTeX, video 
 14. Book work with the screen off or another app open: a data service with a notification ("stop") keeps it running. Android 15
     ends such services after some hours a day; what is finished is saved.
 15. A big PDF: "copying" is shown while the file arrives, the copy in the cache is moved instead of copied again.
+16. Phones with the SME unit but not SME2 (Snapdragon 8 Elite Gen 5, Galaxy S26 Ultra): the runtime picks other kernels there,
+    which are reported to be slow or wrong. They are switched off for all models (`mlas.disable_kleidiai`); checked on an
+    emulated SME processor: without the switch they run, with it they do not.

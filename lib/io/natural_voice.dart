@@ -9,6 +9,7 @@ import 'package:sherpa_onnx/sherpa_onnx.dart' as sherpa;
 
 import '../core/result.dart';
 import '../logic/tashkeel.dart';
+import 'fast_cores.dart';
 import 'onnx.dart';
 
 /// Model files of the vowel marks, copied from the app to [folder] once.
@@ -28,11 +29,11 @@ class _Job {
 }
 
 class _Setup {
-  const _Setup(this.port, this.voiceDir, this.tashkeel, this.threads);
+  const _Setup(this.port, this.voiceDir, this.tashkeel, this.steps);
   final SendPort port;
   final String voiceDir;
   final TashkeelFiles tashkeel;
-  final int threads;
+  final int steps;
 }
 
 /// Speaks into WAV files on a thread of its own, so the screen never waits.
@@ -51,19 +52,26 @@ class NaturalVoice {
 
   static const _failed = 'تعذّر تشغيل القارئ الطبيعي.';
 
-  static Future<NaturalVoice> start(String voiceDir, TashkeelFiles tashkeel) async {
+  /// Seconds the phone needed for one second of speech, averaged over the last sentences.
+  double? load;
+
+  /// Passes over each sentence. Speech recognition understood 4 as well as 8 in all three languages; 3 was worse in Arabic.
+  static const _steps = 5, _fewSteps = 4;
+
+  /// [load] is what an earlier start measured.
+  static Future<NaturalVoice> start(String voiceDir, TashkeelFiles tashkeel, {double? load}) async {
     final events = ReceivePort();
-    final threads = (Platform.numberOfProcessors ~/ 2).clamp(2, 4);
-    final isolate = await Isolate.spawn(_work, _Setup(events.sendPort, voiceDir, tashkeel, threads),
+    final isolate = await Isolate.spawn(_work, _Setup(events.sendPort, voiceDir, tashkeel, (load ?? 0) > .6 ? _fewSteps : _steps),
         onError: events.sendPort, onExit: events.sendPort, debugName: 'voice');
-    final v = NaturalVoice._(isolate, events);
+    final v = NaturalVoice._(isolate, events)..load = load;
     final ready = Completer<void>();
     events.listen((m) {
       switch (m) {
         case final SendPort jobs:
           v._jobs = jobs;
           ready.complete();
-        case (final int id, final String out):
+        case (final int id, final String out, final double load):
+          v.load = v.load == null ? load : v.load! * .6 + load * .4;
           v._waiting.remove(id)?.complete(out);
         case (final int id, null, final String why):
           v._waiting.remove(id)?.completeError(AppException(AppError(ErrorCode.speech, _failed, {'why': why})));
@@ -115,7 +123,16 @@ class NaturalVoice {
 void _work(_Setup s) {
   sherpa.initBindings();
   String f(String name) => p.join(s.voiceDir, name);
-  final tts = sherpa.OfflineTts(sherpa.OfflineTtsConfig(
+  // Phones with the SME unit but not SME2, such as those with the Snapdragon 8 Elite Gen 5, get other kernels from the runtime
+  // that crawl or fail there. The ordinary ones are quick on every phone.
+  var provider = 'cpu';
+  try {
+    final plain = File(f('engine.conf'))..writeAsStringSync('SessionConfig.mlas.disable_kleidiai=1\n', flush: true);
+    provider = 'cpu:${plain.path}';
+  } on FileSystemException catch (_) {} // The voice works without it, only slower on some phones.
+  final cores = FastCores.find();
+  // The threads of the voice are started here and stay on the fast cores.
+  final tts = cores.run(() => sherpa.OfflineTts(sherpa.OfflineTtsConfig(
     model: sherpa.OfflineTtsModelConfig(
       supertonic: sherpa.OfflineTtsSupertonicModelConfig(
         durationPredictor: f('duration_predictor.int8.onnx'),
@@ -126,9 +143,10 @@ void _work(_Setup s) {
         unicodeIndexer: f('unicode_indexer.bin'),
         voiceStyle: f('voice.bin'),
       ),
-      numThreads: s.threads,
+      provider: provider,
+      numThreads: cores.threads,
     ),
-  ));
+  )));
   SequenceModel? model;
   Tashkeel? marks;
   Tashkeel loadMarks() {
@@ -143,7 +161,7 @@ void _work(_Setup s) {
 
   final jobs = ReceivePort();
   // Fewer passes on a phone that cannot keep up, so that the reading never stutters.
-  var steps = 8, slow = 0;
+  var steps = s.steps, slow = 0;
   jobs.listen((job) {
     if (job is! _Job) {
       tts.free();
@@ -154,19 +172,16 @@ void _work(_Setup s) {
     try {
       final watch = Stopwatch()..start();
       final text = job.lang == 'ar' ? (marks ??= loadMarks()).add(job.text) : job.text;
-      final audio = tts.generateWithConfig(
-          text: text,
-          config: sherpa.OfflineTtsGenerationConfig(sid: job.voice, speed: NaturalVoice._pace(job.lang), numSteps: steps, extra: {'lang': job.lang}));
+      final config = sherpa.OfflineTtsGenerationConfig(
+          sid: job.voice, speed: NaturalVoice._pace(job.lang), numSteps: steps, extra: {'lang': job.lang});
+      final audio = cores.run(() => tts.generateWithConfig(text: text, config: config));
       if (audio.samples.isEmpty) throw StateError('no sound');
       final sound = trimmed(audio.samples, audio.sampleRate);
-      final seconds = audio.samples.length / audio.sampleRate;
-      if (seconds > 1.5 && watch.elapsedMilliseconds / 1000 > seconds * .8 && ++slow >= 2 && steps > 5) {
-        steps = steps == 8 ? 6 : 5;
-        slow = 0;
-      }
+      final load = watch.elapsedMilliseconds / 1000 / (audio.samples.length / audio.sampleRate);
+      if (load > .8 && ++slow >= 2) steps = NaturalVoice._fewSteps;
       final part = File('${job.out}.part')..writeAsBytesSync(wav(sound, audio.sampleRate, job.pauseMs));
       part.renameSync(job.out);
-      s.port.send((job.id, job.out));
+      s.port.send((job.id, job.out, load));
     } catch (e) {
       s.port.send((job.id, null, '$e'));
     }

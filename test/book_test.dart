@@ -89,6 +89,11 @@ void main() {
     });
   });
 
+  test('lines of a paragraph are joined, headings and lists stay', () {
+    expect(flowing('1 Der Knoten\nDas freie Ende soll lang sein und darf\nnicht kurz sein. Der Zwischen-\nraum zählt, Vor-\nund Nachteile\n• eins\n• zwei'),
+        '1 Der Knoten\nDas freie Ende soll lang sein und darf nicht kurz sein. Der Zwischenraum zählt, Vor- und Nachteile\n• eins\n• zwei');
+  });
+
   test('numbers: tenfold errors, wrong units and missing values are found', () {
     const s = 'Propofol 1,5–2,5 mg/kg, Remifentanil 0,1 µg/kg/min, 1.000 ml, 12 000 IE, 75 %, SpO2 90%, nach 10 min.';
     for (final ok in ['1,5 mg', '2.5 mg/kg', '0,10 µg', '1000 ml', '12000 IE', '75%', '3 Kriterien', '10 دقائق', '1.5–2.5 ملغ', 'nach 10 Minuten', 'SpO2 von 90 %']) {
@@ -215,6 +220,41 @@ void main() {
       await books.remove(b, cards: true);
       expect(await store.subjects(), isEmpty);
       expect(books.dir.listSync(), isEmpty);
+    });
+
+    test('the progress grows from 0 to 1 and the pace is kept', () async {
+      final seen = <double>[], taking = <double>[];
+      final b = (await books.add(File('test/fixtures/book_de.pdf'), 'x', partName: (a, b) => '$a-$b', frontName: 'V', onProgress: taking.add))
+          .valueOrNull!;
+      expect(taking, List.of(taking)..sort());
+      expect(taking.last, closeTo(1, .001));
+      fake.write = (_) => [good];
+      books.addListener(() {
+        if (books.progress case final p?) seen.add(p.value);
+      });
+      await books.make(b, [0, 1, 2, 3], ai: ai(), language: 'x');
+      expect(seen.first, 0);
+      expect(seen, List.of(seen)..sort());
+      expect(seen.last, greaterThan(.5));
+      expect(books.error, isNull);
+      expect([for (final c in b.state.values) c.done], [true, true, true, true]);
+      expect(books.progress, isNull);
+      expect(books.pace, isNotNull);
+    });
+
+    test('the whole text can be taken out, scanned pages after the AI has read them', () async {
+      final b = await add('book_de.pdf');
+      final pages = (await books.text(b)).valueOrNull!;
+      expect(pages.length, b.pages);
+      expect(pages[1], contains('Das freie Ende soll 8–10 cm lang sein'));
+      fake.scan = (n) => 'Gelesene Seite $n mit allem, was darauf gedruckt steht.';
+      final share = <double>[];
+      expect((await books.readPictures(b, [1, 3], ai: ai(), stop: () => false, onProgress: share.add)).errorOrNull, isNull);
+      expect(share.last, 1);
+      final after = (await books.text(b)).valueOrNull!;
+      expect(after[0], contains('Gelesene Seite 1'));
+      expect(after[1], pages[1]);
+      expect(after[2], contains('Gelesene Seite 3'));
     });
 
     test('the daily limit moves to the next model, then pauses; the work goes on without repeats', () async {

@@ -90,6 +90,10 @@ class MainActivity : FlutterActivity() {
                             }
                             result.success(null)
                         }
+                        "bookProgress" -> {
+                            AwakeService.progress(BookService::class.java, call.argument<Int>("percent") ?: 0, call.argument<String>("text") ?: "")
+                            result.success(null)
+                        }
                         "updateWidget" -> {
                             TodayWidget.store(this@MainActivity, call.argument<String>("count") ?: "", call.argument<String>("label") ?: "")
                             result.success(null)

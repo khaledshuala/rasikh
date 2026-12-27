@@ -1,0 +1,140 @@
+@deck Körper und Beschwerden
+@lang de-DE ar
+Q|der Kopf, die Köpfe
+A|الرأس
+Q|der Hals, die Hälse
+A|الرقبة، الحلق
+Q|die Brust
+A|الصدر
+Q|der Bauch
+A|البطن
+Q|der Rücken
+A|الظهر
+Q|das Herz, die Herzen
+A|القلب
+Q|die Lunge, die Lungen
+A|الرئة
+Q|die Leber
+A|الكبد
+Q|die Niere, die Nieren
+A|الكلية
+Q|die Schilddrüse
+A|الغدة الدرقية
+Q|der Knochen, die Knochen
+A|العظم
+Q|das Gelenk, die Gelenke
+A|المفصل
+Q|der Schmerz, die Schmerzen
+A|الألم
+Q|stechend
+A|طاعن (وصف للألم)
+Q|dumpf
+A|كليل، غير حاد (وصف للألم)
+Q|die Übelkeit
+A|الغثيان
+Q|das Erbrechen
+A|القيء
+Q|der Schwindel
+A|الدوخة
+Q|die Atemnot
+A|ضيق التنفس
+Q|der Husten
+A|السعال
+Q|das Fieber
+A|الحمى
+Q|der Durchfall
+A|الإسهال
+Q|die Verstopfung
+A|الإمساك
+Q|die Schwellung, die Schwellungen
+A|التورم
+Q|der Ausschlag
+A|الطفح الجلدي
+Q|die Müdigkeit
+A|التعب
+
+@deck Klinik und Anästhesie
+@lang de-DE ar
+Q|die Aufnahme
+A|دخول المستشفى
+Q|die Entlassung
+A|الخروج من المستشفى
+Q|die Überweisung
+A|الإحالة إلى طبيب آخر
+Q|der Befund, die Befunde
+A|نتيجة الفحص
+Q|die Diagnose, die Diagnosen
+A|التشخيص
+Q|die Vorerkrankung, die Vorerkrankungen
+A|مرض سابق
+Q|die Einwilligung
+A|الموافقة
+Q|die Aufklärung
+A|شرح الإجراء ومخاطره للمريض
+Q|die Narkose
+A|التخدير العام
+Q|die Teilnarkose
+A|التخدير الجزئي
+Q|nüchtern
+A|صائم (قبل العملية)
+Q|die Beatmung
+A|التنفس الاصطناعي
+Q|der Beatmungsschlauch
+A|أنبوب التنفس
+Q|der Blutdruck
+A|ضغط الدم
+Q|die Blutung, die Blutungen
+A|النزف
+Q|die Gerinnung
+A|تخثر الدم
+Q|der Blutverdünner
+A|مميع الدم
+Q|die Infusion, die Infusionen
+A|التسريب الوريدي
+Q|der Zugang, die Zugänge
+A|القنية الوريدية
+Q|die Allergie, die Allergien
+A|الحساسية
+Q|die Nebenwirkung, die Nebenwirkungen
+A|الأثر الجانبي
+Q|die Dosis, die Dosen
+A|الجرعة
+Q|die Wunde, die Wunden
+A|الجرح
+Q|der Verband, die Verbände
+A|الضماد
+Q|der Notfall, die Notfälle
+A|حالة طارئة
+Q|die Übergabe
+A|تسليم المريض بين الزملاء
+
+@deck Sätze für das Gespräch mit Patienten
+@lang de-DE ar
+Q|Haben Sie Schmerzen?
+A|هل لديك ألم؟
+Q|Seit wann haben Sie die Beschwerden?
+A|منذ متى لديك هذه الأعراض؟
+Q|Wo genau tut es weh?
+A|أين يؤلمك بالضبط؟
+Q|Nehmen Sie regelmäßig Medikamente?
+A|هل تتناول أدوية بانتظام؟
+Q|Haben Sie Allergien?
+A|هل لديك حساسية؟
+Q|Wann haben Sie zuletzt gegessen und getrunken?
+A|متى أكلت وشربت آخر مرة؟
+Q|Hatten Sie schon einmal eine Narkose?
+A|هل خضعت لتخدير من قبل؟
+Q|Gab es dabei Probleme?
+A|هل حدثت مشكلات أثناءه؟
+Q|Haben Sie lockere Zähne oder eine Prothese?
+A|هل لديك أسنان متحركة أو طقم أسنان؟
+Q|Atmen Sie bitte tief ein und aus.
+A|خذ نفساً عميقاً ثم أخرجه من فضلك.
+Q|Ich lege Ihnen jetzt einen Zugang.
+A|سأركب لك الآن قنية وريدية.
+Q|Es piekst jetzt kurz.
+A|ستشعر الآن بوخزة قصيرة.
+Q|Haben Sie noch Fragen?
+A|هل لديك أسئلة أخرى؟
+Q|Bitte unterschreiben Sie hier.
+A|وقّع هنا من فضلك.

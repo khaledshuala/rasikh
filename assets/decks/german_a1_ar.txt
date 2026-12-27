@@ -1,0 +1,112 @@
+@deck Alltag
+@lang de-DE ar
+Q|das Haus, die Häuser
+A|البيت
+Q|die Wohnung, die Wohnungen
+A|الشقة
+Q|die Tür, die Türen
+A|الباب
+Q|das Fenster, die Fenster
+A|النافذة
+Q|der Tisch, die Tische
+A|الطاولة
+Q|der Stuhl, die Stühle
+A|الكرسي
+Q|das Bett, die Betten
+A|السرير
+Q|die Küche, die Küchen
+A|المطبخ
+Q|der Schlüssel, die Schlüssel
+A|المفتاح
+Q|das Buch, die Bücher
+A|الكتاب
+Q|die Straße, die Straßen
+A|الشارع
+Q|der Bahnhof, die Bahnhöfe
+A|محطة القطار
+Q|der Zug, die Züge
+A|القطار
+Q|das Auto, die Autos
+A|السيارة
+Q|die Fahrkarte, die Fahrkarten
+A|تذكرة السفر
+Q|die Arbeit
+A|العمل
+Q|der Termin, die Termine
+A|الموعد
+Q|die Rechnung, die Rechnungen
+A|الفاتورة
+Q|das Geld
+A|المال
+Q|die Zeit
+A|الوقت
+
+@deck Essen und Familie
+@lang de-DE ar
+Q|das Brot, die Brote
+A|الخبز
+Q|das Wasser
+A|الماء
+Q|die Milch
+A|الحليب
+Q|der Kaffee
+A|القهوة
+Q|der Apfel, die Äpfel
+A|التفاحة
+Q|das Ei, die Eier
+A|البيضة
+Q|das Fleisch
+A|اللحم
+Q|der Fisch, die Fische
+A|السمك
+Q|das Gemüse
+A|الخضار
+Q|das Salz
+A|الملح
+Q|die Mutter, die Mütter
+A|الأم
+Q|der Vater, die Väter
+A|الأب
+Q|der Bruder, die Brüder
+A|الأخ
+Q|die Schwester, die Schwestern
+A|الأخت
+Q|das Kind, die Kinder
+A|الطفل
+Q|der Freund, die Freunde
+A|الصديق
+
+@deck Verben
+@lang de-DE ar
+Q|gehen, ging, ist gegangen
+A|ذهب
+Q|kommen, kam, ist gekommen
+A|جاء
+Q|sprechen, sprach, hat gesprochen
+A|تكلم
+Q|verstehen, verstand, hat verstanden
+A|فهم
+Q|essen, aß, hat gegessen
+A|أكل
+Q|trinken, trank, hat getrunken
+A|شرب
+Q|schreiben, schrieb, hat geschrieben
+A|كتب
+Q|lesen, las, hat gelesen
+A|قرأ
+Q|arbeiten, arbeitete, hat gearbeitet
+A|عمل
+Q|wohnen, wohnte, hat gewohnt
+A|سكن
+Q|kaufen, kaufte, hat gekauft
+A|اشترى
+Q|helfen, half, hat geholfen
+A|ساعد
+Q|fragen, fragte, hat gefragt
+A|سأل
+Q|antworten, antwortete, hat geantwortet
+A|أجاب
+Q|schlafen, schlief, hat geschlafen
+A|نام
+Q|fahren, fuhr, ist gefahren
+A|سافر بمركبة، قاد

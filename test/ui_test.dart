@@ -1,0 +1,228 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:archive/archive.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:rasikh/app/app.dart';
+import 'package:rasikh/app/content.dart';
+import 'package:rasikh/app/exam_pack.dart';
+import 'package:rasikh/app/settings.dart';
+import 'package:rasikh/data/models.dart';
+import 'package:rasikh/data/store.dart';
+import 'package:rasikh/io/package.dart';
+import 'package:rasikh/l10n/tr.dart';
+import 'package:rasikh/main.dart';
+import 'package:rasikh/ui/home_screen.dart';
+import 'package:rasikh/ui/import_screen.dart';
+import 'package:rasikh/ui/library_tab.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+/// A small exam file: two topics and one with cases.
+List<int> examFile() {
+  Map<String, Object?> deck(String name, List<Flash> cards) => {
+        'subject': 'Muster',
+        'deck': Deck(subjectId: 0, name: name, frontLang: 'de-DE', backLang: 'de-DE', newPerDay: 2).toRow()
+          ..removeWhere((k, _) => {'id', 'subject_id', 'position'}.contains(k)),
+        'cards': [for (final c in cards) c.contentRow()],
+      };
+  Flash page(int i) => Flash(type: CardType.reading, front: 'Seite $i', back: 'Text $i');
+  Flash ask(int i, [String tag = '']) => Flash(front: 'Frage $i?', back: 'Antwort $i', tags: [if (tag.isNotEmpty) tag]);
+  final data = {
+    'format': 1,
+    'exam': {
+      'subject': 'Muster',
+      'title': {'en': 'Musterprüfung'},
+      'facts': {'en': '• mündlich'},
+      'periods': [{'start': '2099-01-02', 'end': '2099-01-03', 'deadline': '2098-12-01'}],
+    },
+    'decks': [
+      deck('01 Thema', [page(1), page(2), ask(1), ask(2)]),
+      deck('02 Thema', [page(3), ask(3), ask(4)]),
+      deck('03 Fälle', [ask(5, caseTag), ask(6, caseTag)]),
+    ],
+  };
+  return ZipEncoder().encode(Archive()..addFile(ArchiveFile.string('data.json', jsonEncode(data))));
+}
+
+void main() {
+  sqfliteFfiInit();
+  late Directory dir;
+
+  /// Lets real database work finish, then rebuilds.
+  Future<void> settle(WidgetTester t) async {
+    for (var i = 0; i < 12; i++) {
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 25)));
+      await t.pump(const Duration(milliseconds: 120));
+    }
+  }
+
+  Future<void> tap(WidgetTester t, Finder f) async {
+    // Lists only build what is near the visible part.
+    for (final dy in [500.0, 500.0, 500.0, 500.0, -400.0, -400.0, -400.0, -400.0, -400.0, -400.0]) {
+      if (f.evaluate().isNotEmpty) break;
+      await t.drag(find.byType(Scrollable).last, Offset(0, dy), warnIfMissed: false);
+      await t.pump(const Duration(milliseconds: 300));
+    }
+    await t.ensureVisible(f.first);
+    await t.pump(const Duration(milliseconds: 100));
+    await t.tap(f.first);
+    await settle(t);
+  }
+
+  Future<void> back(WidgetTester t) => tap(t, find.byType(BackButton));
+
+  Future<void> start(WidgetTester t, String lang, {double text = 1}) async {
+    t.view.physicalSize = const Size(360 * 3, 740 * 3);
+    t.view.devicePixelRatio = 3;
+    addTearDown(t.view.reset);
+    for (final c in ['flutter_tts', 'plugin.csdcorp.com/speech_to_text', 'xyz.luan/audioplayers', 'xyz.luan/audioplayers.global', 'com.llfbandit.record/messages']) {
+      t.binding.defaultBinaryMessenger.setMockMethodCallHandler(MethodChannel(c), (m) async => m.method.startsWith('is') || m.method == 'hasPermission' ? false : null);
+    }
+    // Cached assets belong to the finished test before this one.
+    rootBundle.clear();
+    t.binding.defaultBinaryMessenger.allMessagesHandler = (channel, handler, message) async =>
+        channel.startsWith('xyz.luan/audioplayers') ? const StandardMethodCodec().encodeSuccessEnvelope(null) : await handler?.call(message);
+    SharedPreferences.setMockInitialValues({'language': lang, 'textScale': text});
+    await t.runAsync(() async {
+      for (final f in ['Regular', 'Medium', 'Bold']) {
+        await (FontLoader('Plex')..addFont(Future.value(ByteData.sublistView(File('assets/fonts/IBMPlexSansArabic-$f.ttf').readAsBytesSync())))).load();
+      }
+      dir = await Directory.systemTemp.createTemp('rasikh_ui');
+      App.I = App(
+        store: await Store.open(databaseFactoryFfi, '${dir.path}/a.db', Directory('${dir.path}/media')),
+        settings: await Settings.load(),
+        docs: dir,
+        temp: dir,
+        factory: databaseFactoryFfi,
+      );
+    });
+    Tr.lang = lang;
+    await t.pumpWidget(const RasikhApp());
+    await settle(t);
+  }
+
+  Future<void> stop(WidgetTester t) async {
+    await t.pumpWidget(const SizedBox());
+    await t.runAsync(() async {
+      await App.I.store.close();
+      await dir.delete(recursive: true);
+    });
+  }
+
+  Future<void> open(WidgetTester t, List<int> bytes) async {
+    unawaited(openImport(t.element(find.byType(HomeScreen)), 'x.rasikh.bin', bytes));
+    await settle(t);
+  }
+
+  for (final (lang, scale) in [('ar', 1.0), ('de', 1.3), ('en', 1.0)]) {
+    testWidgets('exam flow in $lang: open file, read, study, simulate', (t) async {
+      await start(t, lang, text: scale);
+      // Nobody sees an exam before a file with one was opened.
+      expect(find.byType(ExamCard), findsNothing);
+      await open(t, examFile());
+      expect(find.text('Musterprüfung'), findsWidgets);
+      await tap(t, find.text(tr('حدد موعد الامتحان')));
+      await tap(t, find.text(tr('موعد آخر')));
+      Navigator.of(t.element(find.byType(DatePickerDialog))).pop(DateTime.now().add(const Duration(days: 100)));
+      await settle(t);
+      expect(find.text(tr('بقي {n} يوماً', {'n': 100})), findsOneWidget);
+
+      // Read the first page of the first topic and rate it.
+      await tap(t, find.byType(DeckTile));
+      await tap(t, find.text(tr('اقرأ')));
+      expect(find.text(tr('كم فهمت من هذه الصفحة؟')), findsOneWidget);
+      await tap(t, find.text('4'));
+      final reviews = await t.runAsync(() => App.I.store.reviews());
+      expect(reviews!.single.confidence, 4);
+      await back(t);
+      await back(t);
+
+      // Study with undo.
+      await tap(t, find.byType(FilledButton));
+      expect(find.byIcon(Icons.undo), findsOneWidget);
+      if (find.text(tr('أظهر الجواب')).evaluate().isNotEmpty) await tap(t, find.text(tr('أظهر الجواب')));
+      await tap(t, find.text('1'));
+      expect((await t.runAsync(() => App.I.store.reviews()))!.length, 2);
+      await tap(t, find.byIcon(Icons.undo));
+      expect((await t.runAsync(() => App.I.store.reviews()))!.length, 1);
+      await back(t);
+
+      // Oral simulation: answer one, then end it.
+      await tap(t, find.text(tr('محاكاة الامتحان الشفوي')));
+      await tap(t, find.text(tr('ابدأ الامتحان')));
+      await tap(t, find.text(tr('أنهيت إجابتي')));
+      expect(find.text(tr('الجواب المرجعي')), findsOneWidget);
+      await tap(t, find.text('5'));
+      await tap(t, find.byIcon(Icons.close));
+      await tap(t, find.text(tr('إنهاء')));
+      expect(find.text('100%'), findsWidgets);
+      await tap(t, find.text(tr('تم')));
+      await back(t);
+      expect(find.byType(ExamCard), findsOneWidget);
+      await t.runAsync(() async {
+        final before = (await App.I.store.reviews()).length, store = App.I.store;
+        final r = await PackageCodec(store).read(examFile());
+        await App.I.installExam((await PackageCodec.readExam(examFile())).valueOrNull!, r.valueOrNull!);
+        expect((await store.deckInfos(DateTime.now())).length, 3, reason: 'opening the file again adds nothing');
+        expect((await store.reviews()).length, before);
+        Future<ExamPack?> inside({required bool progress}) async => (await PackageCodec.readExam(
+                (await PackageCodec(store, exam: App.I.exam).export(progress: progress)).valueOrNull!))
+            .valueOrNull;
+        expect((await inside(progress: true))?.subject, 'Muster');
+        expect(await inside(progress: false), isNull, reason: 'a shared deck never carries the exam');
+        App.I.exam = null;
+        await App.I.loadExam();
+        expect(App.I.exam?.subject, 'Muster', reason: 'kept after a restart');
+      });
+      for (final tab in ['المكتبة', 'التقدم', 'الإعدادات']) {
+        await tap(t, find.descendant(of: find.byType(NavigationBar), matching: find.text(tr(tab))));
+      }
+      await stop(t);
+    });
+  }
+
+  testWidgets('create a deck, add cards, search, practise', (t) async {
+    await start(t, 'ar');
+    await tap(t, find.text('أنشئ مجموعتك الأولى'));
+    await t.enterText(find.byType(TextField).last, 'تجربة');
+    await tap(t, find.text('حفظ'));
+    await tap(t, find.byType(FloatingActionButton));
+    for (var i = 0; i < 3; i++) {
+      await t.enterText(find.widgetWithText(TextField, 'السؤال'), 'سؤال $i');
+      await t.enterText(find.widgetWithText(TextField, 'الجواب'), 'جواب $i');
+      await tap(t, find.text('حفظ وإضافة أخرى'));
+    }
+    // Cloze with two numbered blanks makes two cards.
+    await tap(t, find.text('فراغات'));
+    await t.enterText(find.widgetWithText(TextField, 'النص'), '{{c1::القلب}} يضخ {{c2::الدم}}');
+    await tap(t, find.text('حفظ'));
+    final cards = (await t.runAsync(() => App.I.store.cards(const CardFilter())))!;
+    expect(cards.length, 5);
+    expect(cards.where((c) => c.type == CardType.cloze).map((c) => c.clozeIndex), [1, 2]);
+
+    await t.enterText(find.byType(TextField).first, 'سؤال 1');
+    await settle(t);
+    expect(find.text('سؤال 2'), findsNothing);
+    await t.enterText(find.byType(TextField).first, '');
+    await settle(t);
+
+    await tap(t, find.text('اختبار اختيارات'));
+    expect(find.text('1 / 3'), findsOneWidget);
+    await back(t);
+    await tap(t, find.text('كتابة ونطق'));
+    await t.enterText(find.byType(TextField), 'خطأ تماماً');
+    await tap(t, find.text('تحقق'));
+    expect(find.text('غير مطابق'), findsOneWidget);
+    await tap(t, find.text('التالي'));
+    await back(t);
+    await tap(t, find.text('تصفح'));
+    await tap(t, find.byIcon(Icons.shuffle));
+    await tap(t, find.byIcon(Icons.vertical_split_outlined));
+    await back(t);
+    await stop(t);
+  });
+}

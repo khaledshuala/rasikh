@@ -1,0 +1,101 @@
+@deck Common verbs
+@lang en-US ar
+Q|improve
+A|يحسّن
+A|*I want to improve my English.*
+Q|decide
+A|يقرر
+A|*We decided to stay home.*
+Q|explain
+A|يشرح
+A|*Can you explain this word?*
+Q|remember
+A|يتذكر
+A|*I remember your name.*
+Q|forget
+A|ينسى
+A|*Don't forget your keys.*
+Q|allow
+A|يسمح
+A|*Dogs are not allowed here.*
+Q|avoid
+A|يتجنب
+A|*Avoid the main road today.*
+Q|choose
+A|يختار
+A|*Choose the right answer.*
+Q|compare
+A|يقارن
+A|*Compare the two prices.*
+Q|depend
+A|يعتمد
+A|*It depends on the weather.*
+Q|expect
+A|يتوقع
+A|*I expect him at five.*
+Q|happen
+A|يحدث
+A|*What happened yesterday?*
+Q|offer
+A|يعرض
+A|*They offered me a job.*
+Q|prepare
+A|يُعدّ، يحضّر
+A|*She is preparing dinner.*
+Q|reach
+A|يصل إلى
+A|*We reached the station early.*
+Q|suggest
+A|يقترح
+A|*I suggest a short break.*
+
+@deck Useful words
+@lang en-US ar
+Q|although
+A|مع أن
+A|*Although it rained, we went out.*
+Q|available
+A|متاح
+A|*Is this seat available?*
+Q|careful
+A|حذر
+A|*Be careful on the stairs.*
+Q|certain
+A|متأكد
+A|*I am certain about it.*
+Q|during
+A|خلال
+A|*He slept during the film.*
+Q|enough
+A|كافٍ
+A|*We have enough time.*
+Q|knowledge
+A|المعرفة
+A|*Knowledge grows with practice.*
+Q|necessary
+A|ضروري
+A|*A visa is necessary.*
+Q|opportunity
+A|فرصة
+A|*This is a great opportunity.*
+Q|probably
+A|على الأرجح
+A|*It will probably rain.*
+Q|quiet
+A|هادئ
+A|*The library is quiet.*
+Q|recently
+A|مؤخراً
+A|*I moved here recently.*
+Q|several
+A|عدة
+A|*I called several times.*
+Q|support
+A|الدعم
+A|*Thank you for your support.*
+Q|useful
+A|مفيد
+A|*This tool is useful.*
+Q|without
+A|بدون
+A|*Coffee without sugar, please.*

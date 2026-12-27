@@ -5,6 +5,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../io/ai.dart';
 
+/// The voices with the clearest pronunciation in Arabic, German and English, best first.
+const naturalVoices = [(id: 0, female: true), (id: 5, female: false), (id: 4, female: true), (id: 9, female: false)];
+
 class Settings extends ChangeNotifier {
   Settings(this._p, [this._secret = const FlutterSecureStorage()]);
   final SharedPreferences _p;
@@ -54,6 +57,14 @@ class Settings extends ChangeNotifier {
 
   bool get autoSpeak => _p.getBool('autoSpeak') ?? false;
   set autoSpeak(bool v) => _set('autoSpeak', v);
+
+  /// Number of the natural voice, or -1 for the voice of the phone.
+  int get voice => _p.getInt('voice') ?? naturalVoices.first.id;
+  set voice(int v) => _set('voice', v);
+
+  /// Whether the natural voice was offered once.
+  bool get voiceOffered => _p.getBool('voiceOffered') ?? false;
+  set voiceOffered(bool v) => _set('voiceOffered', v);
 
   double get speechRate => _p.getDouble('speechRate') ?? 0.5;
   set speechRate(double v) => _set('speechRate', v);

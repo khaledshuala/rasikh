@@ -1,44 +1,192 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
+import 'package:audioplayers/audioplayers.dart';
+import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_tts/flutter_tts.dart';
+import 'package:path/path.dart' as p;
 import 'package:speech_to_text/speech_to_text.dart';
 
+import '../io/natural_voice.dart';
+import '../io/voice_pack.dart';
+import '../logic/spoken.dart';
 import '../ui/markup.dart';
 
-/// Best guess of the language of [text] for the phone's reader.
-String guessLanguage(String text) {
-  final arabic = RegExp('[\u0600-\u06FF]').allMatches(text).length;
-  final latin = RegExp('[A-Za-zÄÖÜäöüß]').allMatches(text).length;
-  if (arabic >= latin && arabic > 0) return 'ar';
-  final n = ' ${text.toLowerCase().replaceAll(RegExp(r'[^a-zäöüß]+'), ' ')} ';
-  final de = RegExp(r'[äöüß]| (?:der|die|das|und|nicht|ist|mit|bei|von|ein|eine|wie|welche|was|nach|oder|im|zu)(?= )')
-      .allMatches(n)
-      .length;
-  final en = RegExp(r' (?:the|and|is|with|for|you|of|what|which|how|to|in|a|an)(?= )').allMatches(n).length;
-  return de > en ? 'de-DE' : 'en-US';
-}
+/// Makes the sound files of the natural voice; tests put their own here.
+typedef VoiceMaker = Future<String> Function(SpokenPart part, int voice);
 
-/// Reads aloud and listens with the services of the phone.
+/// Reads aloud, with the natural voice when it is installed and otherwise with the phone's, and listens.
 class Speech {
-  final _tts = FlutterTts();
-  final _stt = SpeechToText();
+  Speech({required this.pack, required this.cache, required this.naturalVoice});
+
+  final VoicePack pack;
+  final Directory cache;
+
+  /// The voice the user chose, or null for the voice of the phone.
+  final int? Function() naturalVoice;
+
+  late final _tts = FlutterTts();
+  late final _stt = SpeechToText();
   var _ready = false;
 
-  Future<void> speak(String text, {String lang = '', double rate = 0.5}) async {
+  // ---- the natural voice
+
+  AudioPlayer? _player;
+  NaturalVoice? _voice;
+  Timer? _rest;
+  Completer<void>? _halt;
+  var _run = 0;
+
+  late VoiceMaker make = _make;
+
+  /// How long the first sentence may take.
+  Duration patience = const Duration(seconds: 25);
+
+  /// Plays a file to its end or until [stop].
+  late Future<void> Function(String path, double speed) play = _play;
+
+  /// Reads with the voice of the phone.
+  late Future<void> Function(String text, String lang, double rate) phone = _speakByPhone;
+
+  bool get _natural => naturalVoice() != null && pack.installed;
+
+  /// Returns when everything has been read or [stop] was called.
+  Future<void> speak(String text, {String lang = '', double rate = 0.5, int? voice}) async {
+    final run = ++_run;
+    await _silence();
+    if (run != _run) return;
+    if (_natural || voice != null) {
+      final parts = spokenParts(text, lang: lang);
+      if (parts.every((x) => VoicePack.languages.contains(x.lang))) {
+        final done = await _speakNaturally(parts, voice ?? naturalVoice()!, .5 + rate, run);
+        if (done || run != _run) return;
+      }
+    }
+    await phone(text, lang, rate);
+  }
+
+  /// False when the natural voice failed before the first word, so that the phone can read instead.
+  Future<bool> _speakNaturally(List<SpokenPart> parts, int voice, double speed, int run) async {
+    var begun = false;
+    try {
+      Future<String>? next;
+      for (final (i, part) in parts.indexed) {
+        // A phone that is too slow for the voice reads with its own; the sentence is still made and kept.
+        final file = await (next ?? make(part, voice).timeout(patience));
+        if (run != _run) return true;
+        // The next sentence is made while this one plays.
+        next = i + 1 < parts.length ? make(parts[i + 1], voice) : null;
+        next?.ignore();
+        begun = true;
+        await play(file, speed);
+        if (run != _run) return true;
+      }
+      return true;
+    } catch (e) {
+      debugPrint('voice: $e');
+      return begun;
+    } finally {
+      _rest?.cancel();
+      // The voice holds a lot of memory; it is let go when nobody listens.
+      _rest = Timer(const Duration(minutes: 3), releaseVoice);
+    }
+  }
+
+  void releaseVoice() {
+    _rest?.cancel();
+    _rest = null;
+    _voice?.close();
+    _voice = null;
+  }
+
+  Future<NaturalVoice>? _starting;
+  final _making = <String, Future<String>>{};
+
+  Future<NaturalVoice> _start() async {
+    final folder = Directory(p.join(pack.dir.parent.path, 'tashkeel-1'));
+    final files = TashkeelFiles(folder.path);
+    await folder.create(recursive: true);
+    for (final path in [files.model, files.table, files.words]) {
+      final data = await rootBundle.load('assets/voice/${p.basename(path)}');
+      final f = File(path);
+      if (await f.exists() && await f.length() == data.lengthInBytes) continue;
+      await f.writeAsBytes(data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes), flush: true);
+    }
+    return NaturalVoice.start(pack.dir.path, files);
+  }
+
+  Future<String> _make(SpokenPart part, int voice) async {
+    final key = '${sha1.convert(utf8.encode('2|$voice|${part.lang}|${part.pause.inMilliseconds}|${part.text}'))}';
+    final out = File(p.join(cache.path, '$key.wav'));
+    if (await out.exists()) {
+      unawaited(out.setLastModified(DateTime.now()).catchError((Object _) {}));
+      return out.path;
+    }
+    await cache.create(recursive: true);
+    if (_voice == null || _voice!.closed) {
+      _voice = await (_starting ??= _start().whenComplete(() => _starting = null));
+    }
+    // A sentence asked for again while it is being made is not made twice.
+    return _making[key] ??= _voice!
+        .speak(part.text, part.lang, voice: voice, pause: part.pause, out: out.path)
+        .whenComplete(() => _making.remove(key));
+  }
+
+  Future<void> _play(String path, double speed) async {
+    final player = _player ??= AudioPlayer();
+    final halt = _halt = Completer<void>();
+    final ended = player.onPlayerComplete.first;
+    await player.play(DeviceFileSource(path));
+    // Changes the pace and keeps the pitch.
+    await player.setPlaybackRate(speed);
+    // 16-bit mono at 44.1 kHz; a lost "finished" event must not end the reading.
+    final length = Duration(milliseconds: (await File(path).length() * 1000 / 88200 / speed).round() + 4000);
+    await Future.any([ended, halt.future, Future<void>.delayed(length)]);
+  }
+
+  Future<void> _silence() async {
+    final halt = _halt;
+    if (halt != null && !halt.isCompleted) halt.complete();
+    await _player?.stop();
+    if (_ready) await _tts.stop();
+  }
+
+  /// Keeps the newest sound files, at most [limit] bytes.
+  Future<void> tidy({int limit = 80 << 20}) async {
+    if (!await cache.exists()) return;
+    final files = [
+      await for (final f in cache.list())
+        if (f is File) (f, await f.stat())
+    ]..sort((a, b) => b.$2.modified.compareTo(a.$2.modified));
+    var sum = 0;
+    for (final (f, s) in files) {
+      sum += s.size;
+      if (sum > limit || f.path.endsWith('.part')) await f.delete();
+    }
+  }
+
+  // ---- the voice of the phone
+
+  Future<void> _speakByPhone(String text, String lang, double rate) async {
     final plain = plainText(text);
     if (plain.isEmpty) return;
     if (!_ready) {
       await _tts.awaitSpeakCompletion(true);
       _ready = true;
     }
-    await _tts.stop();
     await _tts.setLanguage(lang.isEmpty ? guessLanguage(plain) : lang);
     await _tts.setSpeechRate(rate);
     // Android refuses longer texts in one go.
     await _tts.speak(plain.length > 3900 ? plain.substring(0, 3900) : plain);
   }
 
-  Future<void> stop() => _tts.stop();
+  Future<void> stop() {
+    _run++;
+    return _silence();
+  }
 
   /// Listens once. Returns false when the phone has no speech service or permission is denied.
   Future<bool> listen({required String lang, required void Function(String text, bool done) onText}) async {

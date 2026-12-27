@@ -1,7 +1,7 @@
 name: rasikh
 description: "Open-source flashcards and reading pages with spaced repetition."
 publish_to: 'none'
-version: 1.3.0+4
+version: 1.4.0+5
 
 environment:
   sdk: ^3.14.4
@@ -36,6 +36,8 @@ dependencies:
   pdfrx: ^3.9.1
   unorm_dart: ^0.3.4
   image: ^4.15.1
+  ffi: ^2.2.0
+  sherpa_onnx: ^2.0.4
 
 dev_dependencies:
   flutter_test:
@@ -48,6 +50,7 @@ flutter:
     - assets/icon.png
     - assets/decks/
     - assets/fonts/OFL.txt
+    - assets/voice/
   fonts:
     - family: Plex
       fonts:

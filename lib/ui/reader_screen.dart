@@ -8,6 +8,7 @@ import '../data/store.dart';
 import '../l10n/tr.dart';
 import 'card_face.dart';
 import 'common.dart';
+import 'voice_screen.dart';
 import 'markup.dart';
 import 'rating_bar.dart';
 import 'study_screen.dart';
@@ -109,8 +110,11 @@ class _ReaderScreenState extends State<ReaderScreen> {
             IconButton(
               tooltip: tr('قراءة بصوت'),
               icon: const Icon(Icons.volume_up_outlined),
-              onPressed: () => App.I.speech.speak(sideText(_pages[_index], answer: false, backFirst: false),
-                  lang: widget.deck.backLang, rate: App.I.settings.speechRate),
+              onPressed: () async {
+                if (await offerVoice(context) || !mounted) return;
+                await App.I.speech.speak(sideText(_pages[_index], answer: false, backFirst: false),
+                    lang: widget.deck.backLang, rate: App.I.settings.speechRate);
+              },
             ),
           if (!last) Center(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Text('${_index + 1}/${_pages.length}'))),
         ],

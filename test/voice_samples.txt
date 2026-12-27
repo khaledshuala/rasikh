@@ -1,0 +1,9 @@
+ar|التخدير النخاعي: ما مضادات الاستطباب؟ رفض المريض، واضطراب التخثر، وارتفاع الضغط داخل القحف.
+ar|يُعطى Rocuronium بجرعة 1.2 ملغ/كغ عند التنبيب السريع، ثم يُراقب المريض كل 5 دقائق.
+ar|يعرف الإنتان بأنه خلل وظيفي مهدد للحياة ناتج عن استجابة الجسم للعدوى.
+ar|احتشاء عضلة القلب هو موت جزء من عضلة القلب بسبب انسداد شريان تاجي.
+ar|يتكون القلب من أربع حجرات: أذينان وبطينان، ويضخ الدم إلى الرئتين وسائر الجسم.
+ar|صيام 6 ساعات عن الطعام وساعتين عن السوائل الصافية قبل التخدير.
+de|Welche Kontraindikationen hat die Spinalanästhesie? Gerinnungsstörung, erhöhter Hirndruck und Ablehnung.
+de|Ab ASA III wird vor einer OP ein EKG empfohlen, bei COPD ggf. auch eine Lungenfunktionsprüfung.
+en|Sugammadex reverses rocuronium within 3 minutes.

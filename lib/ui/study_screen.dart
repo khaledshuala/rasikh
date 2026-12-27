@@ -11,6 +11,7 @@ import '../l10n/tr.dart';
 import '../logic/session.dart';
 import 'card_face.dart';
 import 'common.dart';
+import 'voice_screen.dart';
 import 'editor_screen.dart';
 import 'markup.dart';
 import 'rating_bar.dart';
@@ -250,7 +251,9 @@ class _StudyScreenState extends State<StudyScreen> {
                                 Align(
                                   alignment: AlignmentDirectional.centerEnd,
                                   child: IconButton(
-                                      onPressed: () => _speak(_revealed && !reading),
+                                      onPressed: () async {
+                                        if (!await offerVoice(context) && mounted) await _speak(_revealed && !reading);
+                                      },
                                       tooltip: tr('قراءة بصوت'),
                                       icon: const Icon(Icons.volume_up_outlined)),
                                 ),

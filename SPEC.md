@@ -7,7 +7,7 @@ It answers what reviewers of commercial flashcard apps complain about.
 |---|---|
 | Expensive subscription, daily card caps, paid images / reverse / bookmarks | Everything free, no account, no ads, no caps |
 | Creating and editing needs internet | All data in SQLite on the phone |
-| No text-to-speech, or per-side language | Phone TTS, language per side, hands-free listening mode |
+| No text-to-speech, or per-side language | Natural voices on the phone (Arabic, German, English), language per side, hands-free listening mode |
 | No speech answer | Speak or type the answer, tolerant checking |
 | Browse mode removed / weak | Fast browse with swipe and flip |
 | Cannot edit card or rating while studying | Edit in session, unlimited undo within the session |
@@ -64,6 +64,17 @@ Every user connects an account of their own; the app contains no key and has no 
 - Failures have one form for all services: cut off (smaller part), wait, used up (next model), fault (retry, then next), and the
   final ones: wrong key, no credit, refused.
 
+## Reading voice
+- Voices: Supertonic 3, run on the phone by sherpa-onnx. The user downloads them once (128 MB, asked first, continues after a
+  break, SHA-256 checked, only known file names are unpacked). After that no internet; no text leaves the phone.
+- Four of ten voices are offered: those that a speech recogniser understood best in Arabic, German and English.
+- Text is prepared per sentence: language by script, numbers, ranges, units, signs, Roman numerals and abbreviations as words of
+  that language. Arabic nouns agree with their number. The text on the card never changes.
+- Arabic vowels are added by a model on the phone and a list of medical words; vowels written by the user win; the short ending
+  is dropped before a pause.
+- One sentence plays while the next one is made. The voice leaves memory after three minutes without reading.
+- Without the voices, for other languages, or if the voice fails before the first word: the voice of the phone.
+
 ## Data (SQLite, foreign keys on)
 subjects(id,name,color,position) -> decks(id,subject_id,name,languages,direction,new_per_day,exam_at,position)
 -> cards(id,deck_id,type,front,back,hint,images,audio,extra,tags,starred,suspended,position, scheduling fields)
@@ -88,3 +99,8 @@ Accounts, cloud sync, public deck marketplace, iOS/desktop builds, LaTeX, video 
 5. Media lost or orphaned: files are written before the row; orphans removed only when older than a day; missing file shows a placeholder.
 6. Reminder killed by battery saver: exact alarm (USE_EXACT_ALARM, granted at install), inexact as fallback, rescheduled at boot and on every app start.
 7. Wrong or invented book content: the four checks above; planted errors are part of the tests.
+8. Voice download breaks, is damaged or finds no space: it continues, is checked before use and unpacked aside; without the
+   complete files the voice of the phone reads.
+9. Phone too slow for the voice: the voice of the phone reads when the first sentence takes over 25 seconds; fewer passes after two slow sentences; sentences are kept as sound files for the next time.
+10. The voice repeats or swallows syllables in long or slow sentences: parts longer than 75 characters are cut at commas and
+    colons, every part is made at a fixed pace (1.3 in Arabic, 1.1 otherwise; measured with speech recognition), and the reading speed is set in the player, not in the voice.

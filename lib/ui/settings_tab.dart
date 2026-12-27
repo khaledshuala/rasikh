@@ -13,6 +13,7 @@ import '../io/update_service.dart';
 import '../l10n/tr.dart';
 import 'ai_screen.dart';
 import 'common.dart';
+import 'voice_screen.dart';
 import 'import_screen.dart';
 
 const updateRepo = 'khaledshuala/rasikh';
@@ -141,6 +142,7 @@ class _SettingsTabState extends State<SettingsTab> {
                 alignment: AlignmentDirectional.centerStart,
                 child: TextButton(onPressed: _time, child: Text(tr('تغيير وقت التذكير')))),
           heading(context, tr('الصوت')),
+          const VoiceTile(),
           SwitchListTile(
               contentPadding: EdgeInsets.zero,
               value: s.autoSpeak,

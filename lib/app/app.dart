@@ -10,6 +10,7 @@ import 'package:sqflite/sqflite.dart';
 import '../data/store.dart';
 import '../io/ai.dart';
 import '../io/package.dart';
+import '../io/voice_pack.dart';
 import '../l10n/tr.dart';
 import '../logic/scheduler.dart';
 import 'books.dart';
@@ -19,6 +20,7 @@ import 'native.dart';
 import 'reminders.dart';
 import 'settings.dart';
 import 'speech.dart';
+import 'voice_download.dart';
 
 /// Services shared by all screens.
 class App {
@@ -30,7 +32,10 @@ class App {
   final Directory docs;
   final Directory temp;
   final DatabaseFactory factory;
-  final speech = Speech();
+  late final voicePack = VoicePack(Directory(p.join(docs.path, 'voice', 'supertonic-3')));
+  late final voiceDownload = VoiceDownload(voicePack);
+  late final speech = Speech(
+      pack: voicePack, cache: Directory(p.join(temp.path, 'speech')), naturalVoice: () => settings.voice < 0 ? null : settings.voice);
   final reminders = Reminders();
   late final books = Books(store: store, dir: Directory(p.join(docs.path, 'books')));
 
@@ -59,6 +64,7 @@ class App {
       store.addListener(refreshWidget);
       await PackageCodec(store, exam: exam).autoBackup(backupDir, DateTime.now());
       await store.cleanMedia(DateTime.now());
+      await speech.tidy();
     } catch (e) {
       debugPrint('afterStart: $e');
     }

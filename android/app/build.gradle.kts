@@ -48,6 +48,15 @@ android {
         }
     }
 
+    packaging {
+        jniLibs {
+            // Compressed libraries make the download about half as large.
+            useLegacyPackaging = true
+            // The C++ wrapper of the speech library is not used.
+            excludes += "**/libsherpa-onnx-cxx-api.so"
+        }
+    }
+
     buildTypes {
         release {
             // Without key.properties (contributors) the debug key is used.

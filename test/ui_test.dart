@@ -21,7 +21,9 @@ import 'package:rasikh/ui/book_screens.dart';
 import 'package:rasikh/ui/home_screen.dart';
 import 'package:rasikh/ui/import_screen.dart';
 import 'package:rasikh/ui/library_tab.dart';
+import 'package:rasikh/io/voice_pack.dart';
 import 'package:rasikh/ui/source_view.dart';
+import 'package:rasikh/ui/voice_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -296,6 +298,38 @@ void main() {
       await App.I.settings.setAiKey(AiService.claude, '');
       expect((await App.I.settings.aiTeam()).map((a) => a.service), [AiService.gemini]);
       await stop(t);
+    });
+
+    testWidgets('natural voice in $lang: get it, listen, choose, delete', (t) async {
+      await start(t, lang, text: scale);
+      final said = <String>[];
+      App.I.speech.make = (part, voice) async => '$voice ${part.lang}';
+      App.I.speech.play = (path, speed) async => said.add(path);
+      await tap(t, find.descendant(of: find.byType(NavigationBar), matching: find.text(tr('الإعدادات'))));
+      await t.scrollUntilVisible(find.byType(VoiceTile), 200, scrollable: find.byType(Scrollable).first);
+      await tap(t, find.byType(VoiceTile));
+      expect(find.textContaining('128'), findsOneWidget);
+      // The files as they are after a download.
+      await t.runAsync(() async {
+        await App.I.voicePack.dir.create(recursive: true);
+        for (final e in VoicePack.files.entries) {
+          final f = await File('${App.I.voicePack.dir.path}/${e.key}').open(mode: FileMode.write);
+          await f.truncate(e.value);
+          await f.close();
+        }
+        await App.I.voiceDownload.start();
+      });
+      await settle(t);
+      expect(App.I.voiceDownload.error, isNull);
+      await tap(t, find.byTooltip(tr('استمع')).at(1));
+      expect(said, ['5 ar', '5 de', '5 en']);
+      await tap(t, find.text(tr('صوت رجالي {n}', {'n': '1'})));
+      expect(App.I.settings.voice, 5);
+      await tap(t, find.byTooltip(tr('حذف الأصوات الطبيعية')));
+      await tap(t, find.text(tr('حذف')));
+      expect(App.I.voicePack.installed, isFalse);
+      await stop(t);
+      App.I.speech.releaseVoice();
     });
   }
 

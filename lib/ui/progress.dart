@@ -76,7 +76,7 @@ VoidCallback showBusy(BuildContext context, String text, [ValueNotifier<double?>
     builder: (_) => PopScope(
       canPop: false,
       child: AlertDialog(
-        actions: [if (onStop != null) TextButton(onPressed: onStop, child: Text(tr('إيقاف')))],
+        actions: onStop == null ? null : [TextButton(onPressed: onStop, child: Text(tr('إيقاف')))],
         content: ValueListenableBuilder(
           valueListenable: share ?? ValueNotifier<double?>(null),
           builder: (_, v, _) => Row(children: [

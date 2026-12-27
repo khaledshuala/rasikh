@@ -354,7 +354,7 @@ class _DeckScreenState extends State<DeckScreen> {
 
 /// Lets the user pick a deck.
 Future<int?> pickDeck(BuildContext context, {int? except}) async {
-  final decks = await App.I.store.deckInfos(DateTime.now());
+  final decks = await App.I.store.deckInfos(DateTime.now(), books: false);
   if (!context.mounted) return null;
   return showModalBottomSheet<int>(
     context: context,

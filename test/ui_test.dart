@@ -15,11 +15,15 @@ import 'package:rasikh/data/store.dart';
 import 'package:rasikh/io/package.dart';
 import 'package:rasikh/l10n/tr.dart';
 import 'package:rasikh/main.dart';
+import 'package:rasikh/ui/book_screens.dart';
 import 'package:rasikh/ui/home_screen.dart';
 import 'package:rasikh/ui/import_screen.dart';
 import 'package:rasikh/ui/library_tab.dart';
+import 'package:rasikh/ui/source_view.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+import 'book_test.dart' show FakeAi, card;
 
 /// A small exam file: two topics and one with cases.
 List<int> examFile() {
@@ -181,6 +185,60 @@ void main() {
       for (final tab in ['المكتبة', 'التقدم', 'الإعدادات']) {
         await tap(t, find.descendant(of: find.byType(NavigationBar), matching: find.text(tr(tab))));
       }
+      await stop(t);
+    });
+  }
+
+  for (final (lang, scale) in [('ar', 1.0), ('de', 1.3)]) {
+    testWidgets('book flow in $lang: add a PDF, summarise, read, open the source', (t) async {
+      await start(t, lang, text: scale);
+      t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          const MethodChannel('plugins.flutter.io/path_provider'), (_) async => dir.path);
+      final secrets = <String, String>{'gemini': 'k'};
+      t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          const MethodChannel('plugins.it_nomads.com/flutter_secure_storage'), (m) async => m.method == 'read' ? secrets[(m.arguments as Map)['key']] : null);
+      Finder tab(String s) => find.descendant(of: find.byType(NavigationBar), matching: find.text(tr(s)));
+      await tap(t, tab('الكتب'));
+      expect(find.text(tr('أضف كتاب PDF')), findsWidgets);
+      unawaited(openBookFile(t.element(find.byType(HomeScreen)), File('test/fixtures/book_de.pdf'), 'Knotenkunde'));
+      for (var i = 0; i < 6 && find.byType(BookScreen).evaluate().isEmpty; i++) {
+        await settle(t);
+      }
+      expect(find.byType(BookScreen), findsOneWidget);
+      final fake = FakeAi()
+        ..write = (_) => [
+              for (var i = 0; i < 3; i++)
+                card('reading', 'Palstek $i', 'Der **Palstek** ist ein Knoten mit fester Schlaufe.', 2, 'Der Palstek ist ein Knoten, der eine feste', important: true),
+              card('question', 'Wie lang soll das freie Ende sein?', '8–10 cm', 2, 'Das freie Ende soll 8–10 cm lang sein', asked: true),
+            ];
+      App.I.books.client = (_) => fake;
+      await tap(t, find.byTooltip(tr('لخّص هذا الفصل')).at(1));
+      await tap(t, find.text(tr('موافق، ابدأ')));
+      await settle(t);
+      expect(App.I.books.error, isNull);
+      expect(App.I.books.job, isNull);
+      await tap(t, find.text(tr('المواضيع المهمة ({n})', {'n': 3})));
+      expect(find.byType(SourceChip), findsOneWidget);
+      await tap(t, find.byType(ActionChip));
+      expect(find.text(tr('المس الاقتباس لتفتح صفحته في الكتاب.')), findsOneWidget);
+      await t.binding.handlePopRoute();
+      await settle(t);
+      await back(t);
+      await tap(t, find.text(tr('الأسئلة الشائعة ({n})', {'n': 1})));
+      expect(find.byType(SourceChip), findsNothing, reason: 'the source would give the answer away');
+      await tap(t, find.text(tr('أظهر الجواب')));
+      expect(find.byType(SourceChip), findsOneWidget);
+      await t.binding.handlePopRoute();
+      await settle(t);
+      await t.binding.handlePopRoute();
+      await settle(t);
+      // Neither in the library nor in today's plan.
+      await tap(t, tab('المكتبة'));
+      expect(find.byType(DeckTile), findsNothing);
+      await tap(t, tab('اليوم'));
+      expect(find.byType(DeckTile), findsNothing);
+      await tap(t, tab('الكتب'));
+      expect(find.byType(BookCard), findsOneWidget);
       await stop(t);
     });
   }

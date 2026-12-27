@@ -19,7 +19,7 @@ Future<void> createDeck(BuildContext context, {int? subjectId}) async {
   final name = await askText(context, tr('مجموعة جديدة'), hint: tr('مثال: الفصل الأول'));
   if (name == null || !context.mounted) return;
   final store = App.I.store;
-  final subjects = await store.subjects();
+  final subjects = (await LibraryTab._load()).subjects;
   final sid = subjectId ??
       (subjects.isEmpty ? await store.saveSubject(Subject(name: tr('عام'))) : subjects.first.id);
   final id = await store.saveDeck(Deck(subjectId: sid, name: name));
@@ -31,10 +31,16 @@ typedef _Lib = ({List<Subject> subjects, List<DeckInfo> decks});
 class LibraryTab extends StatelessWidget {
   const LibraryTab({super.key});
 
-  static Future<_Lib> _load() async => (
-        subjects: await App.I.store.subjects(),
-        decks: await App.I.store.deckInfos(DateTime.now()),
-      );
+  /// Subjects and decks without those of the books, which have their own tab.
+  static Future<_Lib> _load() async {
+    final all = await App.I.store.deckInfos(DateTime.now());
+    final decks = all.where((d) => !d.ofBook).toList();
+    final hidden = {for (final d in all) d.subject.id}.difference({for (final d in decks) d.subject.id});
+    return (
+      subjects: [for (final s in await App.I.store.subjects()) if (!hidden.contains(s.id)) s],
+      decks: decks,
+    );
+  }
 
   void _add(BuildContext context) => showModalBottomSheet<void>(
         context: context,
@@ -53,7 +59,7 @@ class LibraryTab extends StatelessWidget {
               child: Column(mainAxisSize: MainAxisSize.min, children: [
                 row(Icons.add_card, tr('مجموعة جديدة'), () => createDeck(context)),
                 row(Icons.create_new_folder_outlined, tr('مادة جديدة'), () => _editSubject(context, null)),
-                row(Icons.auto_awesome_outlined, tr('حوّل نصاً أو ملف PDF إلى بطاقات'),
+                row(Icons.auto_awesome_outlined, tr('حوّل نصاً أو صورة إلى بطاقات'),
                     () => push<void>(context, const CreateScreen())),
                 row(Icons.file_open_outlined, tr('استيراد من Anki أو Excel أو CSV'), () => startImport(context)),
                 for (final x in samples)
@@ -75,6 +81,7 @@ class LibraryTab extends StatelessWidget {
   Widget build(BuildContext context) => Scaffold(
         backgroundColor: Colors.transparent,
         floatingActionButton: FloatingActionButton.extended(
+            heroTag: 'library',
             onPressed: () => _add(context), icon: const Icon(Icons.add), label: Text(tr('إضافة'))),
         body: Live<_Lib>(
           load: _load,

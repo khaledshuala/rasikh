@@ -56,13 +56,13 @@ class GeminiClient {
             },
           },
         };
-        var (status, reply) = await _send('POST', '/models/$model:generateContent', body);
+        var (status, reply) = await send('POST', '/models/$model:generateContent', body);
         if (status == 404) {
           // The model was retired: use the newest flash model the key can see.
           final next = await _findModel();
           if (next == null) fail(ErrorCode.aiResponse, 'نموذج الذكاء الاصطناعي غير متاح الآن.');
           model = next;
-          (status, reply) = await _send('POST', '/models/$model:generateContent', body);
+          (status, reply) = await send('POST', '/models/$model:generateContent', body);
         }
         if (status == 429) fail(ErrorCode.aiQuota, 'انتهت الحصة المجانية مؤقتاً. حاول لاحقاً.');
         if (status == 400 && '$reply'.contains('API_KEY') || status == 401 || status == 403) {
@@ -89,24 +89,40 @@ You may use **bold** for key terms and lines starting with "• ". No other form
 "hint" is optional and must not reveal the answer.
 Language of the cards: $language.''';
 
-  Future<String?> _findModel() async {
-    final (status, reply) = await _send('GET', '/models?pageSize=200', null);
-    if (status != 200 || reply is! Map || reply['models'] is! List) return null;
+  /// Newest flash model the key can see.
+  Future<String?> _findModel() async => (await _models(r'-flash$')).firstOrNull;
+
+  /// All flash models, best first. Each has its own free allowance.
+  Future<List<String>> flashModels() async {
+    final all = [...await _models(r'-flash$'), ...await _models(r'-flash-lite$')];
+    return all.isEmpty ? [model] : all;
+  }
+
+  Object? _list;
+
+  Future<List<String>> _models(String ending) async {
+    if (_list == null) {
+      final (status, reply) = await send('GET', '/models?pageSize=200', null);
+      if (status == 400 || status == 401 || status == 403) fail(ErrorCode.aiKey, 'مفتاح Gemini غير صحيح.');
+      if (status == 200) _list = reply;
+    }
+    final reply = _list;
+    if (reply is! Map || reply['models'] is! List) return const [];
     final names = [
       for (final m in reply['models'] as List)
         if (m is Map &&
             m['name'] is String &&
             (m['supportedGenerationMethods'] is List) &&
             (m['supportedGenerationMethods'] as List).contains('generateContent') &&
-            RegExp(r'^models/gemini-[\d.]+-flash$').hasMatch(m['name'] as String))
+            RegExp('^models/gemini-[\\d.]+$ending').hasMatch(m['name'] as String))
           (m['name'] as String).substring('models/'.length)
     ];
     double version(String n) => double.tryParse(RegExp(r'[\d.]+').stringMatch(n) ?? '') ?? 0;
-    names.sort((a, b) => version(b).compareTo(version(a)));
-    return names.firstOrNull;
+    return names..sort((a, b) => version(b).compareTo(version(a)));
   }
 
-  Future<(int, Object?)> _send(String method, String path, Object? body) async {
+  Future<(int, Object?)> send(String method, String path, Object? body,
+      {Duration timeout = const Duration(seconds: 120)}) async {
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
     try {
       final req = await client.openUrl(method, Uri.parse('$base$path'));
@@ -115,7 +131,7 @@ Language of the cards: $language.''';
         req.headers.contentType = ContentType.json;
         req.add(utf8.encode(jsonEncode(body)));
       }
-      final res = await req.close().timeout(const Duration(seconds: 120));
+      final res = await req.close().timeout(timeout);
       final text = await res.transform(utf8.decoder).join().timeout(const Duration(seconds: 60));
       Object? json;
       try {
@@ -129,19 +145,27 @@ Language of the cards: $language.''';
     }
   }
 
-  /// Accepts only well-formed cards; everything else is dropped.
-  static List<Flash> parseReply(Object? reply) {
-    if (reply is! Map) return const [];
-    final candidates = reply['candidates'];
-    if (candidates is! List || candidates.isEmpty) return const [];
-    final first = candidates.first;
+  /// The text of a reply without its thoughts and code fences; empty when there is none.
+  static String replyText(Object? reply) {
+    final candidates = reply is Map ? reply['candidates'] : null;
+    final first = candidates is List ? candidates.firstOrNull : null;
     final content = first is Map ? first['content'] : null;
     final parts = content is Map ? content['parts'] : null;
-    if (parts is! List) return const [];
-    final text = parts.whereType<Map>().where((p) => p['thought'] != true).map((p) => p['text']).whereType<String>().join();
+    if (parts is! List) return '';
+    return parts
+        .whereType<Map>()
+        .where((p) => p['thought'] != true)
+        .map((p) => p['text'])
+        .whereType<String>()
+        .join()
+        .replaceAll(RegExp(r'^\s*```(?:json)?|```\s*$'), '');
+  }
+
+  /// Accepts only well-formed cards; everything else is dropped.
+  static List<Flash> parseReply(Object? reply) {
     Object? list;
     try {
-      list = jsonDecode(text.replaceAll(RegExp(r'^\s*```(?:json)?|```\s*$'), ''));
+      list = jsonDecode(replyText(reply));
     } on FormatException {
       return const [];
     }

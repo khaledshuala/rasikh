@@ -19,6 +19,7 @@ class DeckInfo {
     required this.mastery,
     required this.reading,
     required this.subject,
+    this.ofBook = false,
   });
   final Deck deck;
   final Subject subject;
@@ -36,6 +37,9 @@ class DeckInfo {
 
   /// Number of reading cards.
   final int reading;
+
+  /// Made from a PDF book: listed under the books, never in the library or today's plan.
+  final bool ofBook;
 
   int get today => due + newToday;
 }
@@ -168,13 +172,14 @@ class Store extends ChangeNotifier {
     return r.first['n'] as int;
   }
 
-  Future<List<DeckInfo>> deckInfos(DateTime now, {int? deckId}) async {
+  /// With [books] only the decks of books (true) or only the others (false).
+  Future<List<DeckInfo>> deckInfos(DateTime now, {int? deckId, bool? books}) async {
     final end = endOfStudyDay(now).millisecondsSinceEpoch;
     final start = startOf(studyDay(now)).millisecondsSinceEpoch;
     final where = deckId == null ? '' : 'WHERE deck_id = $deckId';
     final counts = await _db.rawQuery(
         'SELECT deck_id, COUNT(*) AS total, SUM(type = ${CardType.reading.index}) AS reading, '
-        'SUM(phase = 0 AND suspended = 0) AS fresh, '
+        'SUM(phase = 0 AND suspended = 0) AS fresh, SUM(instr(extra, \'"book":"\') > 0) AS of_book, '
         'SUM(phase > 0 AND suspended = 0 AND due < ?) AS due FROM cards $where GROUP BY deck_id',
         [end]);
     final strengths = await _db.rawQuery('SELECT deck_id, stability FROM cards '
@@ -191,7 +196,7 @@ class Store extends ChangeNotifier {
     final subjectBy = {for (final s in await subjects()) s.id: s};
     final decks = await _db.query('decks',
         where: deckId == null ? null : 'id = ?', whereArgs: deckId == null ? null : [deckId], orderBy: 'position, id');
-    return [
+    final all = [
       for (final row in decks)
         () {
           final d = Deck.fromRow(row);
@@ -208,9 +213,11 @@ class Store extends ChangeNotifier {
             due: c?['due'] as int? ?? 0,
             newToday: (target - (learnedBy[d.id] ?? 0)).clamp(0, fresh),
             mastery: total == 0 ? 0 : (mastery[d.id] ?? 0) / total,
+            ofBook: (c?['of_book'] as int? ?? 0) * 2 > total,
           );
         }(),
     ];
+    return books == null ? all : all.where((d) => d.ofBook == books).toList();
   }
 
   // ---- cards
@@ -267,6 +274,13 @@ class Store extends ChangeNotifier {
     }
     return out..addAll(due.skip(taken));
   }
+
+  /// Cards made from a book, in book order.
+  Future<List<Flash>> bookCards(String book) async => [
+        for (final r in await _db.query('cards',
+            where: 'instr(extra, ?) > 0', whereArgs: ['"book":"$book"'], orderBy: 'deck_id, position, id'))
+          Flash.fromRow(r)
+      ];
 
   Future<Flash?> card(int id) async {
     final r = await _db.query('cards', where: 'id = ?', whereArgs: [id]);

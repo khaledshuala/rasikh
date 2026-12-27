@@ -63,6 +63,14 @@ class Settings extends ChangeNotifier {
   String get aiLanguage => _p.getString('aiLanguage') ?? 'العربية';
   set aiLanguage(String v) => _set('aiLanguage', v);
 
+  /// Language of cards made from books; empty keeps the language of the book.
+  String get bookLanguage => _p.getString('bookLanguage') ?? '';
+  set bookLanguage(String v) => _set('bookLanguage', v);
+
+  /// The user agreed to send book text to Google.
+  bool get bookConsent => _p.getBool('bookConsent') ?? false;
+  set bookConsent(bool v) => _set('bookConsent', v);
+
   /// Encrypted with a key in the Android keystore.
   Future<String> geminiKey() async {
     try {

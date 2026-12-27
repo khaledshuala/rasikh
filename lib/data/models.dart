@@ -119,6 +119,63 @@ class Mask {
   }
 }
 
+/// Passage of a book that proves a card.
+class Passage {
+  const Passage(this.page, this.quote);
+
+  /// Counted from 1, as the PDF viewer counts.
+  final int page;
+  final String quote;
+}
+
+/// Where a card made from a book comes from.
+class Source {
+  const Source({
+    required this.book,
+    required this.title,
+    required this.chapter,
+    required this.passages,
+    this.important = false,
+    this.asked = false,
+  });
+
+  /// Id of the book file; [title] still names it on a phone without the file.
+  final String book;
+  final String title;
+  final int chapter;
+  final List<Passage> passages;
+
+  /// The book stresses this point.
+  final bool important;
+
+  /// The book itself asks this question.
+  final bool asked;
+
+  Map<String, Object?> toJson() => {
+        'book': book,
+        'title': title,
+        'chapter': chapter,
+        'at': [for (final x in passages) {'p': x.page, 'q': x.quote}],
+        if (important) 'important': true,
+        if (asked) 'asked': true,
+      };
+
+  static Source? tryParse(Object? v) {
+    if (v is! Map || v['book'] is! String || v['title'] is! String || v['chapter'] is! int || v['at'] is! List) return null;
+    return Source(
+      book: v['book'] as String,
+      title: v['title'] as String,
+      chapter: v['chapter'] as int,
+      passages: [
+        for (final x in v['at'] as List)
+          if (x is Map && x['p'] is int && x['q'] is String) Passage(x['p'] as int, x['q'] as String)
+      ],
+      important: v['important'] == true,
+      asked: v['asked'] == true,
+    );
+  }
+}
+
 /// Memory state of one card.
 class Memory {
   const Memory({
@@ -186,6 +243,7 @@ class Flash {
     this.clozeIndex = 0,
     this.masks = const [],
     this.maskIndex = 0,
+    this.source,
     this.tags = const [],
     this.starred = false,
     this.suspended = false,
@@ -208,6 +266,7 @@ class Flash {
   final int clozeIndex;
   final List<Mask> masks;
   final int maskIndex;
+  final Source? source;
   final List<String> tags;
   final bool starred;
   final bool suspended;
@@ -235,6 +294,7 @@ class Flash {
       clozeIndex: extra['cloze'] is int ? extra['cloze'] as int : 0,
       masks: masks is List ? masks.map(Mask.tryParse).whereType<Mask>().toList() : const [],
       maskIndex: extra['mask'] is int ? extra['mask'] as int : 0,
+      source: Source.tryParse(extra['source']),
       tags: (r['tags'] as String? ?? '').split(',').where((t) => t.isNotEmpty).toList(),
       starred: r['starred'] == 1,
       suspended: r['suspended'] == 1,
@@ -252,9 +312,10 @@ class Flash {
         'back_images': jsonEncode(backImages),
         'front_audio': frontAudio,
         'back_audio': backAudio,
-        'extra': type == CardType.basic || type == CardType.reading
+        'extra': source == null && (type == CardType.basic || type == CardType.reading)
             ? ''
             : jsonEncode({
+                if (source != null) 'source': source!.toJson(),
                 if (type == CardType.cloze) 'cloze': clozeIndex,
                 if (type == CardType.occlusion) 'masks': [for (final m in masks) m.toJson()],
                 if (type == CardType.occlusion) 'mask': maskIndex,
@@ -287,6 +348,7 @@ class Flash {
     int? clozeIndex,
     List<Mask>? masks,
     int? maskIndex,
+    Source? source,
     List<String>? tags,
     bool? starred,
     bool? suspended,
@@ -307,6 +369,7 @@ class Flash {
         clozeIndex: clozeIndex ?? this.clozeIndex,
         masks: masks ?? this.masks,
         maskIndex: maskIndex ?? this.maskIndex,
+        source: source ?? this.source,
         tags: tags ?? this.tags,
         starred: starred ?? this.starred,
         suspended: suspended ?? this.suspended,

@@ -9,6 +9,7 @@ import '../core/day.dart';
 import '../data/store.dart';
 import '../l10n/tr.dart';
 import '../logic/stats.dart';
+import 'book_screens.dart';
 import 'common.dart';
 import 'create_screen.dart';
 import 'deck_screen.dart';
@@ -52,10 +53,11 @@ class _HomeScreenState extends State<HomeScreen> {
           body: SafeArea(
             bottom: false,
             child: IndexedStack(index: _tab, children: [
-              TodayTab(openLibrary: () => setState(() => _tab = 1)),
+              TodayTab(openLibrary: () => setState(() => _tab = 1), openBooks: () => setState(() => _tab = 2)),
               const LibraryTab(),
+              const BooksTab(),
               // Statistics are only computed while they are visible.
-              if (_tab == 2) const StatsTab() else const SizedBox.shrink(),
+              if (_tab == 3) const StatsTab() else const SizedBox.shrink(),
               const SettingsTab(),
             ]),
           ),
@@ -67,6 +69,8 @@ class _HomeScreenState extends State<HomeScreen> {
                   icon: const Icon(Icons.today_outlined), selectedIcon: const Icon(Icons.today), label: tr('اليوم')),
               NavigationDestination(
                   icon: const Icon(Icons.style_outlined), selectedIcon: const Icon(Icons.style), label: tr('المكتبة')),
+              NavigationDestination(
+                  icon: const Icon(Icons.menu_book_outlined), selectedIcon: const Icon(Icons.menu_book), label: tr('الكتب')),
               NavigationDestination(
                   icon: const Icon(Icons.insights_outlined), selectedIcon: const Icon(Icons.insights), label: tr('التقدم')),
               NavigationDestination(
@@ -80,20 +84,20 @@ class _HomeScreenState extends State<HomeScreen> {
 typedef _TodayData = ({List<DeckInfo> decks, Stats stats});
 
 class TodayTab extends StatelessWidget {
-  const TodayTab({super.key, required this.openLibrary});
-  final VoidCallback openLibrary;
+  const TodayTab({super.key, required this.openLibrary, required this.openBooks});
+  final VoidCallback openLibrary, openBooks;
 
   static Future<_TodayData> _load() async {
     final now = DateTime.now();
     final store = App.I.store;
-    final (decks, reviews) = await (store.deckInfos(now), store.reviews()).wait;
+    final (decks, reviews) = await (store.deckInfos(now, books: false), store.reviews()).wait;
     return (decks: decks, stats: computeStats(reviews, const [], now));
   }
 
   @override
   Widget build(BuildContext context) => Live<_TodayData>(
         load: _load,
-        builder: (context, d) => d.decks.isEmpty ? const _Welcome() : _content(context, d),
+        builder: (context, d) => d.decks.isEmpty ? _Welcome(openBooks) : _content(context, d),
       );
 
   Widget _content(BuildContext context, _TodayData d) {
@@ -207,7 +211,8 @@ class ExamCard extends StatelessWidget {
 }
 
 class _Welcome extends StatelessWidget {
-  const _Welcome();
+  const _Welcome(this.openBooks);
+  final VoidCallback openBooks;
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
@@ -235,7 +240,8 @@ class _Welcome extends StatelessWidget {
             await App.I.installSample(s.file, tr(s.subject));
           }),
         option(Icons.add_card, tr('أنشئ مجموعتك الأولى'), tr('اكتب بطاقاتك بنفسك'), () => createDeck(context)),
-        option(Icons.auto_awesome_outlined, tr('حوّل نصاً أو ملف PDF إلى بطاقات'), tr('مواضيع للقراءة وأسئلة'),
+        option(Icons.menu_book_outlined, tr('أضف كتاب PDF'), tr('ملخص وأسئلة لكل فصل من نص الكتاب نفسه'), openBooks),
+        option(Icons.auto_awesome_outlined, tr('حوّل نصاً أو صورة إلى بطاقات'), tr('مواضيع للقراءة وأسئلة'),
             () => push<void>(context, const CreateScreen())),
         option(Icons.file_open_outlined, tr('استيراد'), tr('من Anki أو Excel أو CSV أو ملف راسخ'), () => startImport(context)),
       ]),

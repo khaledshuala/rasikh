@@ -13,6 +13,7 @@ enum ErrorCode {
   aiKey('ERR_AI_KEY'),
   aiQuota('ERR_AI_QUOTA'),
   aiResponse('ERR_AI_RESPONSE'),
+  bookFile('ERR_BOOK_FILE'),
   speech('ERR_SPEECH_UNAVAILABLE'),
   update('ERR_UPDATE_FAILED');
 

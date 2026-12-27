@@ -11,10 +11,11 @@ import '../io/gemini.dart';
 import '../io/table.dart';
 import '../l10n/tr.dart';
 import '../logic/generator.dart';
+import 'book_screens.dart' show takeBook;
 import 'common.dart';
 import 'import_screen.dart';
 
-/// Turns text, a PDF or a photo into reading pages and questions.
+/// Turns text or a photo into reading pages and questions.
 class CreateScreen extends StatefulWidget {
   const CreateScreen({super.key, this.initialText = '', this.deckId});
   final String initialText;
@@ -36,15 +37,17 @@ class _CreateScreenState extends State<CreateScreen> {
 
   Future<void> _pick() async {
     final f = await FilePicker.pickFile(type: FileType.custom, allowedExtensions: ['pdf', 'txt', 'md', 'jpg', 'jpeg', 'png', 'webp']);
-    if (f == null) return;
-    final bytes = await f.xFile.readAsBytes();
+    if (f == null || !mounted) return;
     final ext = (f.extension ?? f.name.split('.').last).toLowerCase();
+    // A PDF becomes a book: no size limit, and every card is checked against its page.
+    if (ext == 'pdf') return takeBook(context, f);
+    final bytes = await f.xFile.readAsBytes();
     if (!mounted) return;
     setState(() {
       if (ext == 'txt' || ext == 'md') {
         _text.text = decodeText(bytes);
       } else {
-        _file = (name: f.name, bytes: bytes, mime: ext == 'pdf' ? 'application/pdf' : 'image/${ext == 'jpg' ? 'jpeg' : ext}');
+        _file = (name: f.name, bytes: bytes, mime: 'image/${ext == 'jpg' ? 'jpeg' : ext}');
       }
     });
   }
@@ -71,7 +74,7 @@ class _CreateScreenState extends State<CreateScreen> {
 
   bool _hasText() {
     if (_text.text.trim().isNotEmpty) return true;
-    toast(context, _file == null ? tr('الصق نصاً أولاً.') : tr('ملفات PDF والصور تحتاج الذكاء الاصطناعي.'));
+    toast(context, _file == null ? tr('الصق نصاً أولاً.') : tr('الصور تحتاج الذكاء الاصطناعي.'));
     return false;
   }
 

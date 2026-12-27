@@ -18,6 +18,7 @@ import 'library_tab.dart';
 import 'markup.dart';
 import 'rating_bar.dart';
 import 'recorder.dart';
+import 'source_view.dart';
 import 'study_screen.dart';
 import 'theme.dart';
 
@@ -28,7 +29,7 @@ class ExamScreen extends StatelessWidget {
   const ExamScreen({super.key});
 
   static Future<_Exam> _load() async {
-    final all = await App.I.store.deckInfos(DateTime.now());
+    final all = await App.I.store.deckInfos(DateTime.now(), books: false);
     final decks = all.where((d) => d.subject.name == App.I.exam?.subject).toList();
     return (subject: decks.firstOrNull?.subject, decks: decks);
   }
@@ -271,9 +272,13 @@ class _OralExamState extends State<OralExam> {
   }
 
   void _ask() {
-    if (widget.voice) {
-      App.I.speech.speak(widget.items[_i].card.front, lang: 'de-DE', rate: App.I.settings.speechRate);
-    }
+    if (widget.voice) _say();
+  }
+
+  void _say() {
+    final c = widget.items[_i].card;
+    // The language of a book is recognised from the text.
+    App.I.speech.speak(c.front, lang: c.source == null ? 'de-DE' : '', rate: App.I.settings.speechRate);
   }
 
   void _show() {
@@ -359,7 +364,7 @@ class _OralExamState extends State<OralExam> {
                   if (!_revealed)
                     Wrap(spacing: 8, runSpacing: 8, children: [
                       OutlinedButton.icon(
-                          onPressed: () => App.I.speech.speak(item.card.front, lang: 'de-DE', rate: App.I.settings.speechRate),
+                          onPressed: _say,
                           icon: const Icon(Icons.volume_up_outlined),
                           label: Text(tr('أعد السؤال'))),
                       RecordButton(
@@ -373,6 +378,7 @@ class _OralExamState extends State<OralExam> {
                           label: Text(tr('اسمع إجابتك'))),
                     heading(context, tr('الجواب المرجعي')),
                     Card(child: Padding(padding: const EdgeInsets.all(18), child: Markup(item.card.back))),
+                    if (item.card.source != null) SourceChip(item.card.source!),
                   ],
                 ]),
               ),

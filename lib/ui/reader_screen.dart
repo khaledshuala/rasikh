@@ -16,9 +16,12 @@ import 'theme.dart';
 /// Reads the topics of a deck page by page. Rating a page puts it into the same
 /// spaced repetition as question cards, so topics come back before they fade.
 class ReaderScreen extends StatefulWidget {
-  const ReaderScreen({super.key, required this.deck, required this.pages});
+  const ReaderScreen({super.key, required this.deck, required this.pages, this.questions});
   final Deck deck;
   final List<Flash> pages;
+
+  /// Asked after the last page; the questions of [deck] when null.
+  final List<Flash>? questions;
 
   static Future<void> open(BuildContext context, Deck deck) async {
     final pages = await App.I.store.cards(CardFilter(deckIds: {deck.id}, types: {CardType.reading}));
@@ -85,7 +88,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
   }
 
   Future<void> _questions() async {
-    final cards = (await App.I.store.cards(CardFilter(deckIds: {widget.deck.id})))
+    final cards = widget.questions ?? (await App.I.store.cards(CardFilter(deckIds: {widget.deck.id})))
         .where((c) => c.type != CardType.reading && !c.suspended)
         .toList();
     if (!mounted) return;

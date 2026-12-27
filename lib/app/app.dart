@@ -11,6 +11,7 @@ import '../data/store.dart';
 import '../io/package.dart';
 import '../l10n/tr.dart';
 import '../logic/scheduler.dart';
+import 'books.dart';
 import 'content.dart';
 import 'exam_pack.dart';
 import 'native.dart';
@@ -30,6 +31,7 @@ class App {
   final DatabaseFactory factory;
   final speech = Speech();
   final reminders = Reminders();
+  late final books = Books(store: store, dir: Directory(p.join(docs.path, 'books')));
 
   Planner get planner => Planner(retention: settings.retention);
   Directory get backupDir => Directory(p.join(docs.path, 'backups'));
@@ -41,6 +43,7 @@ class App {
         databaseFactory, p.join(await getDatabasesPath(), 'rasikh.db'), Directory(p.join(docs.path, 'media')));
     I = App(store: store, settings: await Settings.load(), docs: docs, temp: temp, factory: databaseFactory);
     await I.loadExam();
+    await I.books.load();
     Tr.lang = Tr.resolve(I.settings.language);
   }
 
@@ -58,7 +61,7 @@ class App {
   }
 
   Future<void> refreshWidget() async {
-    final due = (await store.deckInfos(DateTime.now())).fold(0, (s, d) => s + d.today);
+    final due = (await store.deckInfos(DateTime.now(), books: false)).fold(0, (s, d) => s + d.today);
     await Native.updateWidget(count: '$due', label: due == 0 ? tr('أنجزت مراجعة اليوم') : tr('بطاقات اليوم'));
   }
 

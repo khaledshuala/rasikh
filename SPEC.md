@@ -1,4 +1,4 @@
-# راسخ / Rasikh: specification v1.1.0
+# راسخ / Rasikh: specification v1.2.0
 
 Free, open-source (MIT), offline app for Android: flashcards and reading pages with the same spaced repetition. An original app: own name, look, wording and decks.
 It answers what reviewers of commercial flashcard apps complain about.
@@ -32,9 +32,29 @@ Opening it adds the decks and shows an exam section on that phone only: date, da
 - Oral simulation: 15/30/45 min, cases and questions drawn at random with weak and unseen cards more likely,
   read aloud, own answer recorded (temporary file), model answer, self rating, result by topic, weakest first.
 
+## Books (PDF)
+Own tab, kept apart from the library, today's plan and the exam. A book is a PDF copied into the app plus its chapters.
+Input: PDF file, chapters to work on, card language (default: that of the book). Output per chapter: one deck with reading pages
+(summary of each important topic) and questions (those the book asks, then common ones), in the same readers as every other deck.
+Accuracy, in this order; a card that fails one step is left out and counted:
+1. The model may use only the text of the chapter and must quote 1-6 passages with their page.
+2. On the phone: every quotation must be on a page word for word (line breaks, hyphenation, accents and Arabic letter forms ignored);
+   wrong page numbers are corrected and the stored quotation is the text of the book itself.
+3. On the phone: every number of the card must stand inside a quoted passage, with the same unit. 1,5 is not 15, mg is not µg.
+4. A second model compares every statement with the pages. No answer counts as no.
+Each card shows its pages; a tap opens the original page with the passage marked.
+- Chapters: table of contents, else headings ("Kapitel 3", «الفصل الثالث»), else blocks of 15 pages.
+- No size limit: the file is copied as a stream and read page by page. A PDF chosen on the text screen becomes a book, too.
+- Scanned pages, and Arabic pages (PDF stores their numbers in painted order), are read from the page image; numbers of Arabic pages
+  must also occur in the stored text.
+- Work is saved after each part (about 42,000 characters). A daily limit moves on to the next free model, then pauses.
+- States of a chapter: untouched -> partly done (next page) -> done. Pages that could not be read are listed.
+Not included: figures and images of a book, password-protected files, work while the app is closed.
+
 ## Data (SQLite, foreign keys on)
 subjects(id,name,color,position) -> decks(id,subject_id,name,languages,direction,new_per_day,exam_at,position)
 -> cards(id,deck_id,type,front,back,hint,images,audio,extra,tags,starred,suspended,position, scheduling fields)
+`extra` of a card from a book holds its source: book id, title, chapter, passages (page, quotation).
 reviews(id,card_id,deck_id,at,confidence,duration_ms,was_new). Media are files named by SHA-1.
 
 ## State transitions
@@ -54,3 +74,4 @@ Accounts, cloud sync, public deck marketplace, iOS/desktop builds, LaTeX, video 
 4. AI returns malformed output, quota or timeout: strict validation, bounded wait, clear message, user reviews cards before saving.
 5. Media lost or orphaned: files are written before the row; orphans removed only when older than a day; missing file shows a placeholder.
 6. Reminder killed by battery saver: exact alarm (USE_EXACT_ALARM, granted at install), inexact as fallback, rescheduled at boot and on every app start.
+7. Wrong or invented book content: the four checks above; planted errors are part of the tests.

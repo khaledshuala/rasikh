@@ -8,6 +8,7 @@ import '../data/models.dart';
 import '../l10n/tr.dart';
 import 'common.dart';
 import 'markup.dart';
+import 'source_view.dart';
 import 'theme.dart';
 
 /// Question or answer text of a card, as read aloud.
@@ -63,6 +64,7 @@ class CardFace extends StatelessWidget {
         ? (answer ? c.backAudio : c.frontAudio)
         : (answer == backFirst ? c.frontAudio : c.backAudio);
     if (audio.isNotEmpty) column.add(AudioButton(App.I.store.mediaFile(audio)));
+    if (answer && c.source != null) column.add(SourceChip(c.source!));
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -86,6 +88,7 @@ class ReadingBody extends StatelessWidget {
         MediaImages([...card.frontImages, ...card.backImages], height: 240),
       ],
       if (card.frontAudio.isNotEmpty) AudioButton(App.I.store.mediaFile(card.frontAudio)),
+      if (card.source != null) SourceChip(card.source!),
     ]);
   }
 }

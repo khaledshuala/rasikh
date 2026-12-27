@@ -10,8 +10,9 @@ No account, no ads, no tracking, works offline. Interface in Arabic, German and 
 - Multiple choice, writing and speaking, hands-free listening, browsing, free practice, undo
 - Import from Anki (`.apkg`, `.colpkg`), Excel, CSV, pasted text; turn text into pages and questions on the phone
 - PDF books in their own tab: summary, important topics and common questions per chapter, only from the text of the book;
-  every card is checked against its page and opens it with the passage marked (own free Gemini key)
-- Optional: cards from text, PDF or photo with your own Gemini key
+  every card is checked against its page and opens it with the passage marked (own AI account)
+- Optional: cards from text, PDF or photo with your own AI account: Gemini or OpenRouter (free), Claude, ChatGPT or any
+  service with the OpenAI interface; two can work together, one writes and the other checks
 - Exam date with daily plan, statistics, reminder, home-screen widget, daily local backups
 - Oral exam simulation for exam files you open yourself
 

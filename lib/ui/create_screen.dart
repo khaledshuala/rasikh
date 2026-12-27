@@ -3,14 +3,14 @@ import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../app/app.dart';
-import '../app/native.dart';
 import '../core/result.dart';
 import '../data/models.dart';
 import '../data/store.dart';
-import '../io/gemini.dart';
+import '../io/ai_cards.dart';
 import '../io/table.dart';
 import '../l10n/tr.dart';
 import '../logic/generator.dart';
+import 'ai_screen.dart';
 import 'book_screens.dart' show takeBook;
 import 'common.dart';
 import 'import_screen.dart';
@@ -80,19 +80,13 @@ class _CreateScreenState extends State<CreateScreen> {
 
   Future<void> _ai() async {
     if (_text.text.trim().isEmpty && _file == null) return toast(context, tr('الصق نصاً أو اختر ملفاً أولاً.'));
-    var key = await App.I.settings.geminiKey();
-    if (!mounted) return;
-    if (key.isEmpty) {
-      await showGeminiKeyDialog(context);
-      key = await App.I.settings.geminiKey();
-      if (key.isEmpty) return;
-    }
-    if (!mounted) return;
+    final team = await aiTeam(context);
+    if (team == null || !mounted) return;
     setState(() => _busy = true);
-    final r = await GeminiClient(apiKey: key).createCards(
+    final r = await createCards(team,
         text: _text.text,
-        file: _file?.bytes,
-        mimeType: _file?.mime,
+        photo: _file?.bytes,
+        mime: _file?.mime ?? '',
         kind: _kind,
         count: _count,
         language: App.I.settings.aiLanguage);
@@ -155,7 +149,7 @@ class _CreateScreenState extends State<CreateScreen> {
             Padding(
                 padding: const EdgeInsets.only(top: 6),
                 child: Text(tr('يتعرف على أسطر مثل «المصطلح: الشرح» وعلى سؤال يليه جوابه.'), style: t.bodySmall)),
-            heading(context, tr('بالذكاء الاصطناعي (Gemini المجاني)')),
+            heading(context, tr('بالذكاء الاصطناعي')),
             SegmentedButton<AiKind>(
               segments: [
                 ButtonSegment(value: AiKind.both, label: Text(tr('الاثنان'))),
@@ -187,45 +181,11 @@ class _CreateScreenState extends State<CreateScreen> {
                     : const Icon(Icons.auto_awesome),
                 label: Text(_busy ? tr('يجري الإنشاء…') : tr('أنشئ البطاقات'))),
             const SizedBox(height: 8),
-            Text(tr('يُرسل النص أو الملف إلى Google بمفتاحك أنت، وقد تستخدمه Google لتحسين خدماتها في الخطة المجانية. لا ترسل بيانات مرضى. راجع البطاقات قبل حفظها.'),
-                style: t.bodySmall),
+            const AiTile(),
+            Text(tr('لا ترسل بيانات مرضى. راجع البطاقات قبل حفظها.'), style: t.bodySmall),
           ]),
         ),
       ),
     );
   }
-}
-
-Future<void> showGeminiKeyDialog(BuildContext context) async {
-  final c = TextEditingController(text: await App.I.settings.geminiKey());
-  if (!context.mounted) return;
-  await showDialog<void>(
-    context: context,
-    builder: (d) => AlertDialog(
-      title: Text(tr('مفتاح Gemini الخاص بك')),
-      content: SingleChildScrollView(
-        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text(tr('المفتاح مجاني من Google ويُحفظ مشفراً على هاتفك فقط.')),
-          const SizedBox(height: 8),
-          OutlinedButton.icon(
-              onPressed: () => Native.openUrl('https://aistudio.google.com/apikey'),
-              icon: const Icon(Icons.open_in_new),
-              label: Text(tr('احصل على المفتاح'))),
-          const SizedBox(height: 12),
-          TextField(controller: c, autocorrect: false, enableSuggestions: false, decoration: InputDecoration(labelText: tr('الصق المفتاح هنا'))),
-        ]),
-      ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(d), child: Text(tr('إلغاء'))),
-        FilledButton(
-            onPressed: () async {
-              await App.I.settings.setGeminiKey(c.text);
-              if (d.mounted) Navigator.pop(d);
-            },
-            child: Text(tr('حفظ'))),
-      ],
-    ),
-  );
-  // The dialog still shows the field while it fades out.
-  Future<void>.delayed(const Duration(seconds: 1), c.dispose);
 }

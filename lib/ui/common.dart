@@ -89,9 +89,12 @@ void toast(BuildContext context, String text, {String? undoLabel, VoidCallback? 
     ));
 }
 
+/// What the user reads; the message may name the service that failed.
+String errorText(AppError e) => tr(e.message, {for (final k in const ['ai', 'why']) k: e.debugContext[k] ?? ''});
+
 void showError(BuildContext context, AppError e) {
   debugPrint(e.toString());
-  toast(context, tr(e.message));
+  toast(context, errorText(e));
 }
 
 Future<bool> confirm(BuildContext context, String title, String body, String action) async =>

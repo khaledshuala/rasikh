@@ -7,6 +7,7 @@ import 'package:rasikh/app/books.dart';
 import 'package:rasikh/core/result.dart';
 import 'package:rasikh/data/models.dart';
 import 'package:rasikh/data/store.dart';
+import 'package:rasikh/io/ai.dart';
 import 'package:rasikh/io/book_ai.dart';
 import 'package:rasikh/io/gemini.dart';
 import 'package:rasikh/logic/book_text.dart';
@@ -24,10 +25,13 @@ class FakeAi extends GeminiClient {
   (int, Object?)? Function(Ask)? instead;
 
   @override
+  Future<List<String>> choices() => flashModels();
+
+  @override
   Future<List<String>> flashModels() async => ['gemini-9-flash', 'gemini-8-flash', 'gemini-8-flash-lite'];
 
   @override
-  Future<(int, Object?)> send(String method, String path, Object? body, {Duration timeout = Duration.zero}) async {
+  Future<(int, Object?)> send(String method, String path, Object? body) async {
     final parts = (((body as Map)['contents'] as List).single as Map)['parts'] as List;
     final texts = [for (final p in parts) if ((p as Map)['text'] case final String t) t];
     final ask = (
@@ -144,7 +148,7 @@ void main() {
       await store.close();
       await dir.delete(recursive: true);
     });
-    BookAi ai() => BookAi(fake, wait: (d) async => waits.add(d));
+    BookAi ai() => BookAi(AiTeam(fake, wait: (d) async => waits.add(d)));
     Future<Book> add(String f) async =>
         (await books.add(File('test/fixtures/$f'), f, partName: (a, b) => '$a-$b', frontName: 'V')).valueOrNull!;
 

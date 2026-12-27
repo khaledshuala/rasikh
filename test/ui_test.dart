@@ -7,6 +7,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:rasikh/app/app.dart';
+import 'package:rasikh/io/ai.dart';
+import 'package:rasikh/ui/ai_screen.dart';
 import 'package:rasikh/app/content.dart';
 import 'package:rasikh/app/exam_pack.dart';
 import 'package:rasikh/app/settings.dart';
@@ -24,6 +26,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'book_test.dart' show FakeAi, card;
+
+class BadKey extends FakeAi {
+  @override
+  Future<List<String>> choices() async => wrongKey();
+}
+
 
 /// A small exam file: two topics and one with cases.
 List<int> examFile() {
@@ -211,7 +219,7 @@ void main() {
                 card('reading', 'Palstek $i', 'Der **Palstek** ist ein Knoten mit fester Schlaufe.', 2, 'Der Palstek ist ein Knoten, der eine feste', important: true),
               card('question', 'Wie lang soll das freie Ende sein?', '8–10 cm', 2, 'Das freie Ende soll 8–10 cm lang sein', asked: true),
             ];
-      App.I.books.client = (_) => fake;
+      App.I.aiClient = (_) => fake;
       await tap(t, find.byTooltip(tr('لخّص هذا الفصل')).at(1));
       await tap(t, find.text(tr('موافق، ابدأ')));
       await settle(t);
@@ -239,6 +247,54 @@ void main() {
       expect(find.byType(DeckTile), findsNothing);
       await tap(t, tab('الكتب'));
       expect(find.byType(BookCard), findsOneWidget);
+      await stop(t);
+    });
+  }
+
+  for (final (lang, scale) in [('ar', 1.0), ('de', 1.3)]) {
+    testWidgets('choose the AI in $lang: own keys, two services together', (t) async {
+      await start(t, lang, text: scale);
+      final secrets = <String, String>{};
+      t.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('plugins.it_nomads.com/flutter_secure_storage'), (m) async {
+        final a = m.arguments as Map;
+        if (m.method == 'write') secrets[a['key'] as String] = a['value'] as String;
+        if (m.method == 'delete') secrets.remove(a['key']);
+        return m.method == 'read' ? secrets[a['key']] : null;
+      });
+      App.I.aiClient = (a) => a.key == 'bad' ? BadKey() : FakeAi();
+      await tap(t, find.descendant(of: find.byType(NavigationBar), matching: find.text(tr('الإعدادات'))));
+      await t.scrollUntilVisible(find.byType(AiTile), 200, scrollable: find.byType(Scrollable).first);
+      await tap(t, find.byType(AiTile));
+      Future<void> add(AiService s, String key) async {
+        await t.scrollUntilVisible(find.text(aiName(s)), 100, scrollable: find.byType(Scrollable).last);
+        await tap(t, find.text(aiName(s)).first);
+        await t.enterText(find.widgetWithText(TextField, tr('الصق المفتاح هنا')), key);
+        await tap(t, find.text(tr('تحقق واحفظ')));
+      }
+
+      await add(AiService.claude, 'bad');
+      expect(secrets, isEmpty, reason: 'a key that does not work is not saved');
+      await back(t);
+      await add(AiService.gemini, 'g');
+      await tap(t, find.text(tr('تلقائي: الأنسب للبطاقات')));
+      await tap(t, find.textContaining('gemini-8-flash-lite'));
+      expect(App.I.settings.aiModel(AiService.gemini), 'gemini-8-flash-lite');
+      await back(t);
+      await add(AiService.claude, 'c');
+      await back(t);
+      expect(secrets, {'gemini': 'g', 'claude': 'c'});
+      expect((await App.I.settings.aiTeam()).map((a) => a.service), [AiService.gemini]);
+      final checker = find.text(tr('الخدمة نفسها بنموذج آخر'));
+      await t.scrollUntilVisible(checker, 100, scrollable: find.byType(Scrollable).last);
+      await tap(t, checker);
+      await tap(t, find.text('Claude').last);
+      expect((await App.I.settings.aiTeam()).map((a) => a.service), [AiService.gemini, AiService.claude]);
+      // The service that writes can be changed, and a deleted key leaves no trace.
+      App.I.settings.aiWriter = AiService.claude;
+      App.I.settings.aiChecker = AiService.gemini;
+      expect((await App.I.settings.aiTeam()).map((a) => a.service), [AiService.claude, AiService.gemini]);
+      await App.I.settings.setAiKey(AiService.claude, '');
+      expect((await App.I.settings.aiTeam()).map((a) => a.service), [AiService.gemini]);
       await stop(t);
     });
   }

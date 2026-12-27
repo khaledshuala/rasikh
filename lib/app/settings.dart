@@ -3,6 +3,8 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:material_ui/material_ui.dart' show ThemeMode, TimeOfDay;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../io/ai.dart';
+
 class Settings extends ChangeNotifier {
   Settings(this._p, [this._secret = const FlutterSecureStorage()]);
   final SharedPreferences _p;
@@ -67,21 +69,65 @@ class Settings extends ChangeNotifier {
   String get bookLanguage => _p.getString('bookLanguage') ?? '';
   set bookLanguage(String v) => _set('bookLanguage', v);
 
-  /// The user agreed to send book text to Google.
-  bool get bookConsent => _p.getBool('bookConsent') ?? false;
-  set bookConsent(bool v) => _set('bookConsent', v);
+  /// The services the user agreed to send texts to.
+  bool aiConsent(AiService s) => _p.getBool('aiConsent_${s.name}') ?? (s == AiService.gemini && (_p.getBool('bookConsent') ?? false));
+  void agreeTo(AiService s) => _set('aiConsent_${s.name}', true);
 
-  /// Encrypted with a key in the Android keystore.
-  Future<String> geminiKey() async {
+  /// The model the user chose for a service; empty lets the app choose.
+  String aiModel(AiService s) => _p.getString('aiModel_${s.name}') ?? '';
+  void setAiModel(AiService s, String model) => _set('aiModel_${s.name}', model);
+
+  /// Address of the service the user added.
+  String get aiBase => _p.getString('aiBase') ?? '';
+
+  /// Another address is another recipient, so the user is asked again.
+  void newAiBase(String v) {
+    _set('aiBase', v);
+    _set('aiConsent_other', false);
+  }
+
+  AiService? _service(String key) => AiService.values.asNameMap()[_p.getString(key)];
+
+  /// Writes the cards.
+  AiService? get aiWriter => _service('aiWriter');
+  set aiWriter(AiService? v) => _set('aiWriter', v?.name ?? '');
+
+  /// Checks what the first one wrote; null leaves that to another model of the same service.
+  AiService? get aiChecker => _service('aiChecker');
+  set aiChecker(AiService? v) => _set('aiChecker', v?.name ?? '');
+
+  /// Encrypted with a key in the Android keystore; never part of a backup.
+  Future<String> aiKey(AiService s) async {
     try {
-      return await _secret.read(key: 'gemini') ?? '';
+      return await _secret.read(key: s.name) ?? '';
     } catch (_) {
       return ''; // The keystore key is gone, e.g. after moving to a new phone.
     }
   }
 
-  Future<void> setGeminiKey(String v) async {
-    await (v.trim().isEmpty ? _secret.delete(key: 'gemini') : _secret.write(key: 'gemini', value: v.trim()));
+  Future<void> setAiKey(AiService s, String v) async {
+    await (v.trim().isEmpty ? _secret.delete(key: s.name) : _secret.write(key: s.name, value: v.trim()));
+    if (v.trim().isEmpty) {
+      if (aiWriter == s) aiWriter = null;
+      if (aiChecker == s) aiChecker = null;
+    }
     notifyListeners();
+  }
+
+  /// The connected services.
+  Future<List<AiAccount>> aiAccounts() async => [
+        for (final s in AiService.values)
+          if (await aiKey(s) case final key when key.isNotEmpty)
+            AiAccount(s, key, model: aiModel(s), base: s == AiService.other ? aiBase : '')
+      ];
+
+  /// The service that writes and, when the user chose a second one, the service that checks.
+  /// Empty while no service is connected.
+  Future<List<AiAccount>> aiTeam() async {
+    final all = await aiAccounts();
+    if (all.isEmpty) return const [];
+    final writer = all.where((a) => a.service == aiWriter).firstOrNull ?? all.first;
+    final checker = all.where((a) => a.service == aiChecker && a != writer).firstOrNull;
+    return [writer, ?checker];
   }
 }

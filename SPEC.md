@@ -47,9 +47,22 @@ Each card shows its pages; a tap opens the original page with the passage marked
 - No size limit: the file is copied as a stream and read page by page. A PDF chosen on the text screen becomes a book, too.
 - Scanned pages, and Arabic pages (PDF stores their numbers in painted order), are read from the page image; numbers of Arabic pages
   must also occur in the stored text.
-- Work is saved after each part (about 42,000 characters). A daily limit moves on to the next free model, then pauses.
+- Work is saved after each part (about 42,000 characters). A daily limit moves on to the next model (see AI services), then pauses.
 - States of a chapter: untouched -> partly done (next page) -> done. Pages that could not be read are listed.
 Not included: figures and images of a book, password-protected files, work while the app is closed.
+
+## AI services
+Every user connects an account of their own; the app contains no key and has no server. Requests go from the phone to the service.
+- Free: Google Gemini, OpenRouter (its free models). Paid by use: Claude, ChatGPT (OpenAI). Any other service with the OpenAI
+  interface by its https address. A key is accepted only after the service listed its models with it.
+- Keys: encrypted with the Android keystore, never in a backup, a log or an error message. Redirects are not followed.
+- Model: chosen by the app from the live list of the service, or by the user.
+- One or two services: one writes, the other checks. Alone, a second model of the same service checks.
+- When an allowance is used up, work moves to the other service only if that one is free; a paid one is used only for the role
+  the user gave it.
+- Consent is asked once per service and again when the address of the own service changes.
+- Failures have one form for all services: cut off (smaller part), wait, used up (next model), fault (retry, then next), and the
+  final ones: wrong key, no credit, refused.
 
 ## Data (SQLite, foreign keys on)
 subjects(id,name,color,position) -> decks(id,subject_id,name,languages,direction,new_per_day,exam_at,position)

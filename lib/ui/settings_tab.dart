@@ -11,8 +11,8 @@ import '../core/result.dart';
 import '../io/package.dart';
 import '../io/update_service.dart';
 import '../l10n/tr.dart';
+import 'ai_screen.dart';
 import 'common.dart';
-import 'create_screen.dart';
 import 'import_screen.dart';
 
 const updateRepo = 'khaledshuala/rasikh';
@@ -148,11 +148,11 @@ class _SettingsTabState extends State<SettingsTab> {
               title: Text(tr('قراءة البطاقات تلقائياً'))),
           Text(tr('سرعة القراءة')),
           Slider(value: s.speechRate.clamp(.2, .9), min: .2, max: .9, divisions: 7, onChanged: (v) => s.speechRate = v),
+          heading(context, tr('الذكاء الاصطناعي')),
+          const AiTile(),
           heading(context, tr('بياناتك')),
           _tile(Icons.save_alt, tr('حفظ نسخة احتياطية'), tr('كل البطاقات والصور والتقدم في ملف واحد'), _backup),
           _tile(Icons.restore, tr('استعادة نسخة'), tr('من ملف أو من النسخ اليومية التلقائية'), _restore),
-          _tile(Icons.key_outlined, tr('مفتاح Gemini الخاص بك'), tr('لإنشاء البطاقات بالذكاء الاصطناعي'),
-              () => showGeminiKeyDialog(context)),
           const Divider(height: 30),
           _tile(Icons.info_outline, tr('عن التطبيق والتحديثات'), null, () => push<void>(context, const AboutScreen())),
         ]),

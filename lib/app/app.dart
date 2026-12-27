@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
 
 import '../data/store.dart';
+import '../io/ai.dart';
 import '../io/package.dart';
 import '../l10n/tr.dart';
 import '../logic/scheduler.dart';
@@ -32,6 +33,9 @@ class App {
   final speech = Speech();
   final reminders = Reminders();
   late final books = Books(store: store, dir: Directory(p.join(docs.path, 'books')));
+
+  /// Opens the connection to an AI service; tests put their own here.
+  AiClient Function(AiAccount) aiClient = AiClient.of;
 
   Planner get planner => Planner(retention: settings.retention);
   Directory get backupDir => Directory(p.join(docs.path, 'backups'));

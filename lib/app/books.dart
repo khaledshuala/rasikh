@@ -9,9 +9,9 @@ import 'package:path/path.dart' as p;
 import '../core/result.dart';
 import '../data/models.dart';
 import '../data/store.dart';
+import '../io/ai.dart';
 import '../io/book_ai.dart';
 import '../io/book_file.dart';
-import '../io/gemini.dart';
 import '../logic/book_text.dart';
 
 /// How far a chapter has been worked through.
@@ -72,7 +72,6 @@ class Books extends ChangeNotifier {
   final Store store;
   final Directory dir;
   final OpenBook open;
-  GeminiClient Function(String key) client = (key) => GeminiClient(apiKey: key);
 
   /// Characters given to the AI at once.
   static const partSize = 42000;

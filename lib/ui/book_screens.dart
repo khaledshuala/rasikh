@@ -15,7 +15,7 @@ import '../io/book_ai.dart';
 import '../l10n/tr.dart';
 import '../logic/book_text.dart';
 import 'common.dart';
-import 'create_screen.dart' show showGeminiKeyDialog;
+import 'ai_screen.dart';
 import 'deck_screen.dart';
 import 'exam_screens.dart' show OralSetup;
 import 'library_tab.dart' show DeckTile;
@@ -216,31 +216,10 @@ class _BookScreenState extends State<BookScreen> {
 
   Future<void> _make(List<int> chapters) async {
     if (chapters.isEmpty) return;
-    final s = App.I.settings;
-    var key = await s.geminiKey();
-    if (key.isEmpty && mounted) {
-      await showGeminiKeyDialog(context);
-      key = await s.geminiKey();
-    }
-    if (key.isEmpty || !mounted) return;
-    if (!s.bookConsent) {
-      final yes = await showDialog<bool>(
-        context: context,
-        builder: (c) => AlertDialog(
-          title: Text(tr('قبل أن نبدأ')),
-          content: Text(tr('يُرسل نص الفصول التي تختارها إلى Google بمفتاحك أنت، وقد تستخدمه Google لتحسين خدماتها في الخطة المجانية. لا تضف كتباً فيها بيانات مرضى.')),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(c, false), child: Text(tr('إلغاء'))),
-            FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(tr('موافق، ابدأ'))),
-          ],
-        ),
-      );
-      if (yes != true) return;
-      s.bookConsent = true;
-    }
-    final lang = s.bookLanguage;
-    unawaited(_books.make(_book, chapters,
-        ai: BookAi(_books.client(key)), language: lang.isEmpty ? 'the same language as the book text' : lang));
+    final team = await aiTeam(context);
+    if (team == null || !mounted) return;
+    final lang = App.I.settings.bookLanguage;
+    unawaited(_books.make(_book, chapters, ai: BookAi(team), language: lang.isEmpty ? 'the same language as the book text' : lang));
   }
 
   Future<void> _remove() async {
@@ -398,7 +377,7 @@ class _BookScreenState extends State<BookScreen> {
             if (_books.failedBook == _book.id && _books.error != null)
               Padding(
                 padding: const EdgeInsets.only(bottom: 12),
-                child: Text(tr(_books.error!.message), style: TextStyle(color: Theme.of(context).colorScheme.error)),
+                child: Text(errorText(_books.error!), style: TextStyle(color: Theme.of(context).colorScheme.error)),
               ),
             if (open.isEmpty)
               Text(tr('اكتمل تلخيص الكتاب.'), style: t.titleMedium)

@@ -2,11 +2,9 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:rasikh/core/result.dart';
 import 'package:rasikh/data/models.dart';
 import 'package:rasikh/data/store.dart';
 import 'package:rasikh/io/apkg.dart';
-import 'package:rasikh/io/gemini.dart';
 import 'package:rasikh/io/package.dart';
 import 'package:rasikh/io/table.dart';
 import 'package:rasikh/logic/scheduler.dart';
@@ -123,63 +121,5 @@ void main() {
     final back = cardsFromRows(parseTable(toCsv(cards))).single;
     expect([back.front, back.back, back.tags], ['a,"b"', 'c\nd', ['t', 'u']]);
     expect(decodeText([0xFF, 0xFE, 0x28, 0x06]), 'ب');
-  });
-
-  group('gemini', () {
-    late HttpServer server;
-    late List<String> paths;
-    late (int, Object) Function(String path) reply;
-    setUp(() async {
-      paths = [];
-      server = await HttpServer.bind('127.0.0.1', 0);
-      server.listen((r) async {
-        paths.add(r.uri.path);
-        await r.drain<void>();
-        final (s, b) = reply(r.uri.path);
-        r.response.statusCode = s;
-        r.response.write(jsonEncode(b));
-        await r.response.close();
-      });
-    });
-    tearDown(() => server.close(force: true));
-    Future<Result<List<Flash>>> ask() => GeminiClient(apiKey: 'k', base: 'http://127.0.0.1:${server.port}')
-        .createCards(text: 'x', kind: AiKind.both, count: 5, language: 'Deutsch');
-    Object ok(Object cards) => {
-          'candidates': [
-            {'content': {'parts': [{'text': jsonEncode(cards)}]}}
-          ]
-        };
-
-    test('keeps valid cards, falls back when the model is retired', () async {
-      reply = (p) => p.contains(GeminiClient.defaultModel)
-          ? (404, {})
-          : p.endsWith('/models')
-              ? (200, {'models': [
-                  {'name': 'models/gemini-4-flash', 'supportedGenerationMethods': ['generateContent']},
-                  {'name': 'models/gemini-3-flash', 'supportedGenerationMethods': ['generateContent']},
-                ]})
-              : (200, ok([
-                  {'kind': 'question', 'front': 'a', 'back': 'b'},
-                  {'kind': 'reading', 'front': 'h', 'back': 't'},
-                  {'kind': 'question', 'front': '', 'back': 'b'},
-                  7
-                ]));
-      final r = (await ask()).valueOrNull!;
-      expect(r.map((c) => c.type), [CardType.basic, CardType.reading]);
-      expect(paths.last, '/models/gemini-4-flash:generateContent');
-    });
-
-    test('maps failures', () async {
-      for (final (s, b, code) in <(int, Object, ErrorCode)>[
-        (429, {}, ErrorCode.aiQuota),
-        (403, {}, ErrorCode.aiKey),
-        (400, {'error': {'message': 'API_KEY_INVALID'}}, ErrorCode.aiKey),
-        (500, {}, ErrorCode.aiResponse),
-        (200, ok('no list'), ErrorCode.aiResponse),
-      ]) {
-        reply = (_) => (s, b);
-        expect((await ask()).errorOrNull?.errorCode, code, reason: '$s');
-      }
-    });
   });
 }
